@@ -273,8 +273,7 @@ describe("CApiTest", () => {
 
     // Compiles C code, but with C++ flag.
     it("TimerWithCxxFlag", async () => {
-        // This test results differ from the previous due to the Singleton pattern in the IdGenerator class.
-        // Each isolated Weaver context starts its own IdGenerator at zero.
+        // Generated IDs are local to the isolated Weaver context.
         const tester = newTester();
         if (JavaTypes.SpecsPlatforms.isUnix()) {
             tester.setResultsFile("TimerTestWithCxxFlag.js.unix.txt");

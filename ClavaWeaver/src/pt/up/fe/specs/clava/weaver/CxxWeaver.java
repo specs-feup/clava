@@ -112,7 +112,7 @@ public class CxxWeaver extends ACxxWeaver {
     }
 
     public static List<String> getDefaultFlags() {
-        return DEFAULT_DUMPER_FLAGS;
+        return new ArrayList<>(DEFAULT_DUMPER_FLAGS);
     }
 
     /**
