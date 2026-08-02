@@ -15,6 +15,7 @@ package pt.up.fe.specs.clava.ast.pragma;
 
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -22,6 +23,7 @@ import com.google.gson.Gson;
 
 import pt.up.fe.specs.clava.ClavaNode;
 import pt.up.fe.specs.clava.ClavaNodes;
+import pt.up.fe.specs.clava.context.ClavaContext;
 import pt.up.fe.specs.util.stringsplitter.StringSplitter;
 import pt.up.fe.specs.util.stringsplitter.StringSplitterRules;
 import pt.up.fe.specs.util.treenode.NodeInsertUtils;
@@ -36,18 +38,30 @@ public class ClavaData {
 
     public static final String KEYWORD_DATA = "data";
 
-    private static Map<String, String> CLAVA_DATA_CACHE = new HashMap<String, String>();
+    /**
+     * Node ids are unique only inside one ClavaContext. Keeping the historical
+     * id-based cache within a context preserves data across AST copies while
+     * preventing independent WeaverEngine instances from sharing entries.
+     */
+    private static final Map<ClavaContext, Map<String, String>> CLAVA_DATA_CACHE = new IdentityHashMap<>();
+
+    private static Map<String, String> getContextCache(ClavaNode node) {
+        // AST snapshots copy nodes but keep their origin. Use the origin's
+        // context so data remains visible across push/pop snapshots.
+        ClavaContext context = node.getOrigin().getContext();
+        return CLAVA_DATA_CACHE.computeIfAbsent(context, ignored -> new HashMap<>());
+    }
 
     /**
      * @param node
      * @return If a node has a Data object in cache.
      */
-    public static boolean hasData(ClavaNode node) {
-        return CLAVA_DATA_CACHE.containsKey(node.getId());
+    public static synchronized boolean hasData(ClavaNode node) {
+        return getContextCache(node).containsKey(node.getId());
     }
 
-    public static void setData(ClavaNode node, String data) {
-        CLAVA_DATA_CACHE.put(node.getId(), data);
+    public static synchronized void setData(ClavaNode node, String data) {
+        getContextCache(node).put(node.getId(), data);
         
         Pragma pragma = getClavaData(node);
         if (pragma != null) {
@@ -59,17 +73,21 @@ public class ClavaData {
         setData(node, "{}");
     }
     
-    public static String getCacheData(ClavaNode node) {
-        return CLAVA_DATA_CACHE.get(node.getId());
+    public static synchronized String getCacheData(ClavaNode node) {
+        return getContextCache(node).get(node.getId());
     }
 
-    public static void clearAllCaches() {
+    public static synchronized void clearAllCaches() {
         CLAVA_DATA_CACHE.clear();
     }
 
-    public static void clearAllCaches(List<ClavaNode> nodes) {
+    public static synchronized void clearAllCaches(List<ClavaNode> nodes) {
         nodes.forEach((node) -> {
-            CLAVA_DATA_CACHE.remove(node.getId());            
+            Map<String, String> contextCache = getContextCache(node);
+            contextCache.remove(node.getId());
+            if (contextCache.isEmpty()) {
+                CLAVA_DATA_CACHE.remove(node.getOrigin().getContext());
+            }
         });
     }
 

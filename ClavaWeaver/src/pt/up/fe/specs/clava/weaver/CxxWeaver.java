@@ -164,6 +164,7 @@ public class CxxWeaver extends ACxxWeaver {
     }
 
     private void reset() {
+
         // Gears
         this.modifiedFilesGear = new ModifiedFilesGear();
         this.cacheHandlerGear = new CacheHandlerGear(this);
@@ -758,6 +759,9 @@ public class CxxWeaver extends ACxxWeaver {
             messagesToUser.forEach(ClavaLog::info);
         }
 
+        getAppTry().ifPresent(app -> ClavaData.clearAllCaches(
+                app.getDescendantsAndSelfStream().collect(Collectors.toList())));
+
         // Clear weaver data
         reset();
 
@@ -1043,7 +1047,9 @@ public class CxxWeaver extends ACxxWeaver {
         // Write current tree to a temporary folder owned by this weaver instance
         File tempFolder = nextRebuildWeavingFolder();
 
-        List<File> writtenFiles = getApp().write(tempFolder);
+        App originalApp = getApp();
+        List<ClavaNode> originalNodes = originalApp.getDescendantsAndSelfStream().collect(Collectors.toList());
+        List<File> writtenFiles = originalApp.write(tempFolder);
         ClavaLog.debug(() -> "Files written during rebuild: " + writtenFiles);
 
         Set<File> includeFolders = getSourceIncludeFoldersFromTempFolder(tempFolder);
@@ -1099,8 +1105,8 @@ public class CxxWeaver extends ACxxWeaver {
         // Creating an app automatically pushes the App in the Context
         context.popApp();
 
-        // Clear data
-        ClavaData.clearAllCaches();
+        // Clear data associated with the old tree without touching other weaver instances.
+        ClavaData.clearAllCaches(originalNodes);
 
         // Base folder is now the temporary folder
         if (update) {

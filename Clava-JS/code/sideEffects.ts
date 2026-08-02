@@ -1,10 +1,10 @@
-import JavaTypes from "@specs-feup/lara/api/lara/util/JavaTypes.ts";
-import Weaver from "@specs-feup/lara/api/weaver/Weaver.ts";
+import JavaTypes, {
+  type JavaClasses,
+} from "@specs-feup/lara/api/lara/util/JavaTypes.ts";
 
-const CxxWeaverOptions = JavaTypes.getType(
-  "pt.up.fe.specs.clava.weaver.options.CxxWeaverOption"
-);
-
-const datastore = Weaver.getWeaverEngine().getData().get();
-
-datastore.set(CxxWeaverOptions.DISABLE_CLAVA_INFO, true);
+export function configureWeaver(javaWeaver: JavaClasses.WeaverEngine): void {
+  const CxxWeaverOptions = JavaTypes.getType(
+    "pt.up.fe.specs.clava.weaver.options.CxxWeaverOption",
+  );
+  javaWeaver.getData().get().set(CxxWeaverOptions.DISABLE_CLAVA_INFO, true);
+}

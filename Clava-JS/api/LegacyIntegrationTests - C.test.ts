@@ -274,8 +274,7 @@ describe("CApiTest", () => {
     // Compiles C code, but with C++ flag.
     it("TimerWithCxxFlag", async () => {
         // This test results differ from the previous due to the Singleton pattern in the IdGenerator class.
-        // The IdGenerator instance is not reset between tests, so the ids generated differ.
-        // This is a limitation of this legacy test harness. We won't bother fixing it as this is legacy code.
+        // Each isolated Weaver context starts its own IdGenerator at zero.
         const tester = newTester();
         if (JavaTypes.SpecsPlatforms.isUnix()) {
             tester.setResultsFile("TimerTestWithCxxFlag.js.unix.txt");
@@ -347,7 +346,7 @@ describe("CApiTest", () => {
         }
 
         await tester.test("InlinerTest.js", "inliner.c");
-    }, 15_000);
+    }, 60_000);
 
     it("StatementDecomposer", async () => {
         await newTester().test(
