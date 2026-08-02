@@ -43,12 +43,10 @@ public class ClavaNodeParser implements LineStreamWorker<ClangAstData> {
 
     private final ClassesService classesService;
     private final Set<String> missingConstructors;
-    private ChildrenAdapter childrenAdapter;
 
     public ClavaNodeParser(ClassesService classesService) {
         this.classesService = classesService;
         this.missingConstructors = new HashSet<>();
-        this.childrenAdapter = null;
     }
 
     @Override
@@ -66,7 +64,6 @@ public class ClavaNodeParser implements LineStreamWorker<ClangAstData> {
         ClavaNodes clavaNodes = new ClavaNodes(data.get(ClangAstData.CONTEXT).get(ClavaContext.FACTORY));
         data.set(ClangAstData.CLAVA_NODES, clavaNodes);
 
-        childrenAdapter = new ChildrenAdapter(data.get(ClangAstData.CONTEXT));
     }
 
     @Override
@@ -141,6 +138,7 @@ public class ClavaNodeParser implements LineStreamWorker<ClangAstData> {
                 newChildren.add(child);
             }
 
+            var childrenAdapter = new ChildrenAdapter(data.get(ClangAstData.CONTEXT));
             clavaNode.setChildren(childrenAdapter.adaptChildren(clavaNode, newChildren));
         });
 

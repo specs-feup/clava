@@ -440,7 +440,9 @@ public class ClangAstDumper {
             }
 
             // Dump file
-            File dumpfile = SpecsSystem.isDebug() ? new File(STDERR_DUMP_FILENAME) : null;
+            File dumpfile = SpecsSystem.isDebug() && lastWorkingFolder != null
+                    ? new File(lastWorkingFolder, STDERR_DUMP_FILENAME)
+                    : null;
 
             // Parse input stream
             String linesNotParsed = lineStreamParser.parse(inputStream, dumpfile);

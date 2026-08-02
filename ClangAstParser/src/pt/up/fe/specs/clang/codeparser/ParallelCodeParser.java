@@ -43,6 +43,7 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
 /**
@@ -123,39 +124,59 @@ public class ParallelCodeParser extends CodeParser {
         ExecutorService executor = Executors.newFixedThreadPool(numThreads);
 
         List<Future<ClangAstData>> futureTUnits = new ArrayList<>();
-        for (int i = 0; i < sources.size(); i++) {
-            String id = Integer.toString(i + 1);
-            File source = sources.get(i);
-
-            Future<ClangAstData> tUnit = executor
-                    .submit(() -> parseSource(source, id, standard, options, clangDump,
-                            counter, clangFiles, syntaxErrors));
-
-            futureTUnits.add(tUnit);
-
-        }
-
-        // No more taks to submit
-        executor.shutdown();
-
         // Collect parsing results
         List<ClangAstData> clangParserResults = new ArrayList<>();
         List<File> ignoredFiles = new ArrayList<>();
-        for (int i = 0; i < sources.size(); i++) {
-            var future = futureTUnits.get(i);
-            try {
-                var parserData = SpecsSystem.get(future);
-                clangParserResults.add(parserData);
-            } catch (Exception e) {
-                if (syntaxOnly) {
-                    throw new RuntimeException("Error while validating syntax of file '" + sources.get(i) + "'", e);
-                }
+        try {
+            for (int i = 0; i < sources.size(); i++) {
+                String id = Integer.toString(i + 1);
+                File source = sources.get(i);
 
-                SpecsLogs.warn("Could not parse file '" + sources.get(i) + "', will be ignored", e);
-                ignoredFiles.add(sources.get(i));
-                continue;
+                Future<ClangAstData> tUnit = executor
+                        .submit(() -> parseSource(source, id, standard, options, clangDump,
+                                counter, clangFiles, syntaxErrors));
+
+                futureTUnits.add(tUnit);
+
             }
 
+            // No more tasks to submit
+            executor.shutdown();
+
+            for (int i = 0; i < sources.size(); i++) {
+                var future = futureTUnits.get(i);
+                try {
+                    var parserData = SpecsSystem.get(future);
+                    clangParserResults.add(parserData);
+                } catch (Exception e) {
+                    if (syntaxOnly) {
+                        throw new RuntimeException("Error while validating syntax of file '" + sources.get(i) + "'", e);
+                    }
+
+                    SpecsLogs.warn("Could not parse file '" + sources.get(i) + "', will be ignored", e);
+                    ignoredFiles.add(sources.get(i));
+                }
+            }
+        } finally {
+            // A failed submission/collection must not leave parser workers or their native child processes behind.
+            futureTUnits.forEach(future -> future.cancel(true));
+            executor.shutdownNow();
+            boolean executorTerminated = false;
+            try {
+                executorTerminated = executor.awaitTermination(1, TimeUnit.MINUTES);
+                if (!executorTerminated) {
+                    SpecsLogs.warn("Parser executor did not terminate within one minute");
+                }
+            } catch (InterruptedException e) {
+                executor.shutdownNow();
+                Thread.currentThread().interrupt();
+            }
+
+            // Delete the parsing root only after all workers have stopped. Leaving it behind is safer than deleting
+            // files while a native parser may still be using them.
+            if (executorTerminated) {
+                SpecsIo.deleteFolder(parsingFolder);
+            }
         }
 
         // No AST was decoded, just report syntax validation errors

@@ -4,7 +4,7 @@
 
 import {
   LaraJoinPoint,
-  registerJoinpointMapper,
+  registerGlobalJoinpointMapper,
   wrapJoinPoint,
   unwrapJoinPoint,
   InsertPosition,
@@ -3022,7 +3022,7 @@ const JoinpointMapper = {
 
 let registered = false;
 if (!registered) {
-  registerJoinpointMapper(JoinpointMapper);
+  registerGlobalJoinpointMapper(JoinpointMapper);
   registered = true;
 }
 

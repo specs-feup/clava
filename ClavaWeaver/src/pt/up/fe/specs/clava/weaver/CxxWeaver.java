@@ -298,7 +298,7 @@ public class CxxWeaver extends ACxxWeaver {
 
         if (SpecsSystem.isDebug()) {
             // TODO: Option to dump clang and clava
-            SpecsIo.write(new File("clavaDump.txt"), getApp().toString());
+            SpecsIo.write(new File(getTemporaryWeaverFolder(), "clavaDump.txt"), getApp().toString());
         }
 
         return true;

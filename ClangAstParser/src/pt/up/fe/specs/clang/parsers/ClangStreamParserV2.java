@@ -13,7 +13,10 @@
 
 package pt.up.fe.specs.clang.parsers;
 
+import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.function.Supplier;
 
@@ -30,37 +33,46 @@ public class ClangStreamParserV2 {
     private final static String HEADER_WARNING_PREFIX = "error: invalid argument '";
     private final static String HEADER_WARNING_SUFFIX = "' not allowed with 'C'";
 
-    private static final Map<String, LineStreamWorker<ClangAstData>> WORKERS;
+    private static final List<Supplier<Collection<LineStreamWorker<ClangAstData>>>> WORKER_GROUP_SUPPLIERS;
     static {
-        WORKERS = new HashMap<>();
-        addWorker(() -> new ClavaNodeParser(Clang_3_8.getClassesService()));
-        addWorker(VisitedChildrenParser::new);
-        addWorker(IdToFilenameParser::new);
-        addWorker(IncludesParser::new);
-        addWorker(PragmasLocationsParser::new);
-        addWorker(LanguageParser::new);
-        TopLevelNodesParser.getWorkers().forEach(ClangStreamParserV2::addWorker);
-        NodeDataParser.getWorkers().forEach(ClangStreamParserV2::addWorker);
-        VisitingChildrenCheck.getWorkers().forEach(ClangStreamParserV2::addWorker);
+        WORKER_GROUP_SUPPLIERS = new ArrayList<>();
+        addWorkerGroup(() -> List.of(
+                new ClavaNodeParser(Clang_3_8.newClassesService()),
+                new VisitedChildrenParser(),
+                new IdToFilenameParser(),
+                new IncludesParser(),
+                new PragmasLocationsParser(),
+                new LanguageParser()));
+        addWorkerGroup(TopLevelNodesParser::getWorkers);
+        addWorkerGroup(NodeDataParser::getWorkers);
+        addWorkerGroup(VisitingChildrenCheck::getWorkers);
     }
 
-    private static void addWorker(Supplier<LineStreamWorker<ClangAstData>> workerSupplier) {
-        addWorker(workerSupplier.get());
-    }
-
-    private static void addWorker(LineStreamWorker<ClangAstData> worker) {
-        // Add worker
-        WORKERS.put(worker.getId(), worker);
+    private static void addWorkerGroup(Supplier<Collection<LineStreamWorker<ClangAstData>>> workerSupplier) {
+        WORKER_GROUP_SUPPLIERS.add(workerSupplier);
     }
 
     // public static LineStreamParserV2 newInstance(List<String> arguments) {
     public static LineStreamParser<ClangAstData> newInstance(ClavaContext context) {
         ClangAstData clangParserData = new ClangAstData();
         clangParserData.set(ClangAstData.CONTEXT, context);
-        LineStreamParser<ClangAstData> streamParser = LineStreamParser.newInstance(clangParserData, WORKERS);
+        Map<String, LineStreamWorker<ClangAstData>> workers = newWorkers();
+
+        LineStreamParser<ClangAstData> streamParser = LineStreamParser.newInstance(clangParserData, workers);
         streamParser.setLineIgnore(ClangStreamParserV2::ignoreLine);
 
         return streamParser;
+    }
+
+    static Map<String, LineStreamWorker<ClangAstData>> newWorkers() {
+        Map<String, LineStreamWorker<ClangAstData>> workers = new HashMap<>();
+        for (var workerGroupSupplier : WORKER_GROUP_SUPPLIERS) {
+            for (var worker : workerGroupSupplier.get()) {
+                workers.put(worker.getId(), worker);
+            }
+        }
+
+        return workers;
     }
 
     private static boolean ignoreLine(String line) {

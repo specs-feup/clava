@@ -13,8 +13,8 @@
 
 package pt.up.fe.specs.clava.utils;
 
-import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 
 import org.suikasoft.jOptions.Interfaces.DataStore;
@@ -26,15 +26,12 @@ public class CustomClassnameMapper {
     private final Map<String, Function<DataStore, Class<? extends ClavaNode>>> customMaps;
 
     public CustomClassnameMapper() {
-        this.customMaps = new HashMap<>();
+        this.customMaps = new ConcurrentHashMap<>();
     }
 
     public Class<? extends ClavaNode> getClass(String classname, DataStore data) {
-        if (!customMaps.containsKey(classname)) {
-            return null;
-        }
-
-        return customMaps.get(classname).apply(data);
+        var mapper = customMaps.get(classname);
+        return mapper == null ? null : mapper.apply(data);
     }
 
     public CustomClassnameMapper add(String classname, Function<DataStore, Class<? extends ClavaNode>> mapper) {

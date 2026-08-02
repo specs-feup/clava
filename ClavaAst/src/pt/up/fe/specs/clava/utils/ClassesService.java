@@ -14,7 +14,6 @@
 package pt.up.fe.specs.clava.utils;
 
 import java.util.Collections;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -44,7 +43,7 @@ public class ClassesService extends org.suikasoft.jOptions.treenode.ClassesServi
     private static final ClassesService STATIC_INSTANCE = new ClassesService();
 
     private final CustomClassnameMapper customClassMap;
-    private final Map<String, Class<? extends ClavaNode>> fallbackClassMap = new HashMap<>();
+    private final Map<String, Class<? extends ClavaNode>> fallbackClassMap = new ConcurrentHashMap<>();
     private final Set<String> warnedClasses = ConcurrentHashMap.newKeySet();
 
     public ClassesService(CustomClassnameMapper customClassMap) {
@@ -103,9 +102,7 @@ public class ClassesService extends org.suikasoft.jOptions.treenode.ClassesServi
      */
     private Class<? extends ClavaNode> discoverFallbackClass(String classname) {
         if (classname.endsWith("Attr")) {
-            if (!warnedClasses.contains(classname)) {
-                warnedClasses.add(classname);
-
+            if (warnedClasses.add(classname)) {
                 ClavaLog.info("No parser defined for attribute '" + classname
                         + "', using generic attribute parser with no arguments");
             }

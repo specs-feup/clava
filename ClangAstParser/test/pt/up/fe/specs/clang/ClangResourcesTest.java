@@ -796,4 +796,22 @@ public class ClangResourcesTest {
             System.out.flush();
         }
     }
+
+    @Test
+    public void libcDetectionIsScopedToTheExecutable() throws IOException {
+        assumeTrue(!SupportedPlatform.getCurrentPlatform().isWindows(), "Shell fixtures require a Unix executable");
+
+        var systemLibcDumper = tempFolder.resolve("system-libc-dumper");
+        Files.writeString(systemLibcDumper,
+                "#!/bin/sh\nprintf '%s\\n' '" + pt.up.fe.specs.clang.parsers.TopLevelNodesParser
+                        .getTopLevelNodesHeader() + "'\n");
+        assertTrue(systemLibcDumper.toFile().setExecutable(true));
+
+        var builtinLibcDumper = tempFolder.resolve("builtin-libc-dumper");
+        Files.writeString(builtinLibcDumper, "#!/bin/sh\nexit 1\n");
+        assertTrue(builtinLibcDumper.toFile().setExecutable(true));
+
+        assertFalse(ClangResources.useBuiltinLibc(systemLibcDumper.toFile(), LibcMode.AUTO));
+        assertTrue(ClangResources.useBuiltinLibc(builtinLibcDumper.toFile(), LibcMode.AUTO));
+    }
 }

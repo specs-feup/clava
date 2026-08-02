@@ -37,6 +37,11 @@ public class Clang_3_8 {
         return CLASSES_SERVICE_3_8;
     }
 
+    public static ClassesService newClassesService() {
+        return new ClassesService(new CustomClassnameMapper()
+                .add("AlignedAttr", Clang_3_8::alignedAttrMapper));
+    }
+
     private static Class<? extends ClavaNode> alignedAttrMapper(DataStore data) {
         switch (data.get(AlignedAttr.ALIGNED_ATTR_KIND)) {
         case EXPR:
