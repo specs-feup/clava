@@ -13,6 +13,7 @@ import pt.up.fe.specs.clang.SupportedPlatform;
 import pt.up.fe.specs.clang.codeparser.CodeParser;
 import pt.up.fe.specs.clang.codeparser.ParallelCodeParser;
 import pt.up.fe.specs.clava.ClavaLog;
+import pt.up.fe.specs.clava.ClavaLoggerTag;
 import pt.up.fe.specs.clava.ClavaNode;
 import pt.up.fe.specs.clava.ClavaOptions;
 import pt.up.fe.specs.clava.Include;
@@ -37,11 +38,11 @@ import pt.up.fe.specs.util.collections.AccumulatorMap;
 import pt.up.fe.specs.util.lazy.Lazy;
 import pt.up.fe.specs.util.utilities.LineStream;
 import pt.up.fe.specs.util.utilities.StringLines;
+import pt.up.fe.specs.util.logging.SpecsLoggerTag;
 
 import java.io.File;
 import java.util.*;
 import java.util.Map.Entry;
-import java.util.logging.Level;
 import java.util.stream.Collectors;
 
 /**
@@ -86,6 +87,69 @@ public class CxxWeaver extends ACxxWeaver {
     private static final String CMAKE_GENERATED_FILES_FILENAME = "clava_generated_files.txt";
     private static final String CMAKE_IMPLEMENTATION_FILES_FILENAME = "clava_implementation_files.txt";
     private static final String CMAKE_INCLUDE_DIRS_FILENAME = "clava_include_dirs.txt";
+
+    private static final Map<String, CxxWeaver> ACTIVE_OUTPUT_FOLDERS = new HashMap<>();
+
+    private static final class LoggingPolicy {
+        private static Boolean disableInfo;
+        private static int activeSessions;
+        private static Map<SpecsLoggerTag, java.util.logging.Level> previousSpecsLevels;
+        private static Map<ClavaLoggerTag, java.util.logging.Level> previousClavaLevels;
+        private static java.util.logging.Level previousSpecsRootLevel;
+        private static java.util.logging.Level previousClavaRootLevel;
+
+        private LoggingPolicy() {
+        }
+
+        private static synchronized void acquire(boolean requestedDisableInfo) {
+            if (activeSessions > 0 && !disableInfo.equals(requestedDisableInfo)) {
+                throw new IllegalStateException(
+                        "Active Clava sessions must use the same DISABLE_CLAVA_INFO policy");
+            }
+
+            if (activeSessions == 0) {
+                disableInfo = requestedDisableInfo;
+                if (requestedDisableInfo) {
+                    previousSpecsLevels = new EnumMap<>(SpecsLoggerTag.class);
+                    for (SpecsLoggerTag tag : SpecsLoggerTag.values()) {
+                        previousSpecsLevels.put(tag, SpecsLogs.getSpecsLogger().getLogger(tag).getLevel());
+                    }
+                    previousSpecsRootLevel = SpecsLogs.getSpecsLogger().getLogger(null).getLevel();
+
+                    previousClavaLevels = new EnumMap<>(ClavaLoggerTag.class);
+                    for (ClavaLoggerTag tag : ClavaLoggerTag.values()) {
+                        previousClavaLevels.put(tag, ClavaLog.getLogger().getLogger(tag).getLevel());
+                    }
+                    previousClavaRootLevel = ClavaLog.getLogger().getLogger(null).getLevel();
+
+                    SpecsLogs.getSpecsLogger().setLevelAll(java.util.logging.Level.WARNING);
+                    ClavaLog.getLogger().setLevelAll(java.util.logging.Level.WARNING);
+                }
+            }
+
+            activeSessions++;
+        }
+
+        private static synchronized void release() {
+            if (activeSessions == 0) {
+                return;
+            }
+
+            activeSessions--;
+            if (activeSessions == 0) {
+                if (Boolean.TRUE.equals(disableInfo)) {
+                    previousSpecsLevels.forEach((tag, level) -> SpecsLogs.getSpecsLogger().setLevel(tag, level));
+                    SpecsLogs.getSpecsLogger().setLevel(null, previousSpecsRootLevel);
+                    previousClavaLevels.forEach((tag, level) -> ClavaLog.getLogger().setLevel(tag, level));
+                    ClavaLog.getLogger().setLevel(null, previousClavaRootLevel);
+                }
+
+                previousSpecsLevels = null;
+                previousClavaLevels = null;
+                disableInfo = null;
+            }
+        }
+    }
 
     public static String getWovenCodeFoldername() {
         return WOVEN_CODE_FOLDERNAME;
@@ -158,8 +222,12 @@ public class CxxWeaver extends ACxxWeaver {
     private AccumulatorMap<String> accMap;
 
     private ClavaWeaverData weaverData;
+    private Set<String> outputFolderKeys;
+    private boolean loggingPolicyAcquired;
 
     public CxxWeaver() {
+        outputFolderKeys = new HashSet<>();
+        loggingPolicyAcquired = false;
         reset();
     }
 
@@ -194,13 +262,13 @@ public class CxxWeaver extends ACxxWeaver {
         return weaverData;
     }
 
-    public App getApp() {
+    public synchronized App getApp() {
         return getAppTry()
                 .orElseThrow(() -> new RuntimeException(
                         "No App available, check if the code has compilation errors"));
     }
 
-    public Optional<App> getAppTry() {
+    public synchronized Optional<App> getAppTry() {
 
         if (weaverData == null) {
             return Optional.empty();
@@ -209,7 +277,7 @@ public class CxxWeaver extends ACxxWeaver {
         return weaverData.getAst();
     }
 
-    public CxxProgram<?> getAppJp() {
+    public synchronized CxxProgram<?> getAppJp() {
         return new CxxProgram<>(getApp(), this);
     }
 
@@ -217,7 +285,7 @@ public class CxxWeaver extends ACxxWeaver {
         return weaverData.getUserValues();
     }
 
-    public boolean addMessageToUser(String message) {
+    public synchronized boolean addMessageToUser(String message) {
         return messagesToUser.add(message);
     }
 
@@ -233,14 +301,13 @@ public class CxxWeaver extends ACxxWeaver {
     @Override
     protected boolean begin(List<File> sources, File outputDir, DataStore args) {
         setData(args);
+        LoggingPolicy.acquire(this.dataStore.get(CxxWeaverOption.DISABLE_CLAVA_INFO));
+        loggingPolicyAcquired = true;
+        acquireOutputFolder(new File(outputDir, getOutputFolderName()));
+
         this.weaverData = new ClavaWeaverData(this);
         this.accMap = new AccumulatorMap<>();
         this.messagesToUser = new LinkedHashSet<>();
-
-        if (this.dataStore.get(CxxWeaverOption.DISABLE_CLAVA_INFO)) {
-            SpecsLogs.getSpecsLogger().setLevelAll(Level.WARNING);
-            ClavaLog.getLogger().setLevelAll(Level.WARNING);
-        }
 
         // Create map with all sources, mapped to the corresponding base folder
         Map<File, File> allSources = new HashMap<>();
@@ -302,6 +369,61 @@ public class CxxWeaver extends ACxxWeaver {
         }
 
         return true;
+    }
+
+    @Override
+    public synchronized boolean run(DataStore dataStore) {
+        try {
+            return super.run(dataStore);
+        } catch (RuntimeException | Error exception) {
+            releaseRuntimeLeases();
+            throw exception;
+        }
+    }
+
+    private String getOutputFolderName() {
+        String outputFoldername = this.dataStore.get(CxxWeaverOption.WOVEN_CODE_FOLDERNAME);
+        return outputFoldername.isEmpty() ? "output" : outputFoldername;
+    }
+
+    private void acquireOutputFolder(File outputFolder) {
+        String canonicalPath = SpecsIo.getCanonicalPath(outputFolder);
+
+        synchronized (ACTIVE_OUTPUT_FOLDERS) {
+            CxxWeaver owner = ACTIVE_OUTPUT_FOLDERS.get(canonicalPath);
+            if (owner != null && owner != this) {
+                throw new IllegalStateException("Output folder '" + canonicalPath
+                        + "' is already owned by another active CxxWeaver");
+            }
+
+            ACTIVE_OUTPUT_FOLDERS.put(canonicalPath, this);
+            outputFolderKeys.add(canonicalPath);
+        }
+    }
+
+    private void releaseOutputFolder(File outputFolder) {
+        String canonicalPath = SpecsIo.getCanonicalPath(outputFolder);
+        synchronized (ACTIVE_OUTPUT_FOLDERS) {
+            if (ACTIVE_OUTPUT_FOLDERS.get(canonicalPath) == this) {
+                ACTIVE_OUTPUT_FOLDERS.remove(canonicalPath);
+            }
+            outputFolderKeys.remove(canonicalPath);
+        }
+    }
+
+    private void releaseOutputFolders() {
+        synchronized (ACTIVE_OUTPUT_FOLDERS) {
+            outputFolderKeys.forEach(outputFolder -> {
+                if (ACTIVE_OUTPUT_FOLDERS.get(outputFolder) == this) {
+                    ACTIVE_OUTPUT_FOLDERS.remove(outputFolder);
+                }
+            });
+            outputFolderKeys.clear();
+        }
+    }
+
+    private boolean ownsOutputFolder(File outputFolder) {
+        return outputFolderKeys.contains(SpecsIo.getCanonicalPath(outputFolder));
     }
 
     private List<String> buildParserOptions(DataStore args) {
@@ -390,8 +512,8 @@ public class CxxWeaver extends ACxxWeaver {
 
     }
 
-    public List<String> getUserFlags() {
-        return userFlags;
+    public synchronized List<String> getUserFlags() {
+        return userFlags == null ? Collections.emptyList() : List.copyOf(userFlags);
     }
 
     private List<String> extractUserFlags(DataStore args) {
@@ -702,10 +824,9 @@ public class CxxWeaver extends ACxxWeaver {
 
     public File getWeavingFolder() {
 
-        String outputFoldername = this.dataStore.get(CxxWeaverOption.WOVEN_CODE_FOLDERNAME);
-        if (outputFoldername.isEmpty()) {
+        String outputFoldername = getOutputFolderName();
+        if (this.dataStore.get(CxxWeaverOption.WOVEN_CODE_FOLDERNAME).isEmpty()) {
             ClavaLog.info("No name defined for the output folder, using default value 'output'");
-            outputFoldername = "output";
         }
 
         File outputFolder = SpecsIo.mkdir(this.dataStore.get(LaraiKeys.OUTPUT_FOLDER), outputFoldername);
@@ -718,6 +839,24 @@ public class CxxWeaver extends ACxxWeaver {
      *
      * @return if close was successful
      */
+    @Override
+    public synchronized boolean end() {
+        try {
+            return super.end();
+        } finally {
+            releaseRuntimeLeases();
+        }
+    }
+
+    private void releaseRuntimeLeases() {
+        if (loggingPolicyAcquired) {
+            LoggingPolicy.release();
+            loggingPolicyAcquired = false;
+        }
+
+        releaseOutputFolders();
+    }
+
     @Override
     protected boolean close() {
 
@@ -759,8 +898,10 @@ public class CxxWeaver extends ACxxWeaver {
             messagesToUser.forEach(ClavaLog::info);
         }
 
-        getAppTry().ifPresent(app -> ClavaData.clearAllCaches(
-                app.getDescendantsAndSelfStream().collect(Collectors.toList())));
+        getAppTry().ifPresent(app -> {
+            app.getExternalDependencies().close();
+            ClavaData.clearAllCaches(app.getDescendantsAndSelfStream().collect(Collectors.toList()));
+        });
 
         // Clear weaver data
         reset();
@@ -836,43 +977,53 @@ public class CxxWeaver extends ACxxWeaver {
     }
 
     @Override
-    public void writeCode(File outputFolder) {
-        // If copy files is enabled, first copy source files to output folder
-        if (this.dataStore.get(CxxWeaverOption.COPY_FILES_IN_SOURCES)) {
-            for (File source : currentSourceFolders) {
+    public synchronized void writeCode(File outputFolder) {
+        boolean temporaryLease = !ownsOutputFolder(outputFolder);
+        if (temporaryLease) {
+            acquireOutputFolder(outputFolder);
+        }
 
-                if (source.isDirectory()) {
-                    File destFolder = SpecsIo.mkdir(outputFolder, source.getName());
-                    SpecsIo.copyFolderContents(source, destFolder);
+        try {
+            // If copy files is enabled, first copy source files to output folder
+            if (this.dataStore.get(CxxWeaverOption.COPY_FILES_IN_SOURCES)) {
+                for (File source : currentSourceFolders) {
+                    if (source.isDirectory()) {
+                        File destFolder = SpecsIo.mkdir(outputFolder, source.getName());
+                        SpecsIo.copyFolderContents(source, destFolder);
+                        continue;
+                    }
+
+                    SpecsLogs.warn("Case not defined for source '" + source + "', is neither a file or a folder");
+                }
+            }
+
+            Set<String> modifiedFilenames = getModifiedFilenames();
+
+            // Get files and contents to write
+            Map<File, String> files = getApp().getCode(outputFolder, modifiedFilenames);
+
+            // Write files that have changed
+            for (Entry<File, String> entry : files.entrySet()) {
+                File destinationFile = entry.getKey();
+                String code = entry.getValue();
+
+                // If file already exists, and is the same as the file that we are about to
+                // write, skip
+                if (destinationFile.isFile() && areEqual(destinationFile, code)) {
                     continue;
                 }
 
-                SpecsLogs.warn("Case not defined for source '" + source + "', is neither a file or a folder");
-            }
-        }
-
-        Set<String> modifiedFilenames = getModifiedFilenames();
-
-        // Get files and contents to write
-        Map<File, String> files = getApp().getCode(outputFolder, modifiedFilenames);
-
-        // Write files that have changed
-        for (Entry<File, String> entry : files.entrySet()) {
-            File destinationFile = entry.getKey();
-            String code = entry.getValue();
-
-            // If file already exists, and is the same as the file that we are about to
-            // write, skip
-            if (destinationFile.isFile() && areEqual(destinationFile, code)) {
-                continue;
+                SpecsLogs.msgInfo("Changes in file '" + destinationFile + "'");
+                SpecsIo.write(destinationFile, code);
             }
 
-            SpecsLogs.msgInfo("Changes in file '" + destinationFile + "'");
-            SpecsIo.write(destinationFile, code);
+            // Store which files were generated
+            weaverData.setGeneratedFiles(files.keySet());
+        } finally {
+            if (temporaryLease) {
+                releaseOutputFolder(outputFolder);
+            }
         }
-
-        // Store which files were generated
-        weaverData.setGeneratedFiles(files.keySet());
     }
 
     private Set<String> getModifiedFilenames() {
@@ -955,7 +1106,7 @@ public class CxxWeaver extends ACxxWeaver {
         return this.dataStore;
     }
 
-    public TranslationUnit rebuildFile(TranslationUnit tUnit) {
+    public synchronized TranslationUnit rebuildFile(TranslationUnit tUnit) {
 
         // Clear data object for the ids of this file
         var nodes = tUnit.getDescendantsAndSelfStream().collect(Collectors.toList());
@@ -1041,7 +1192,7 @@ public class CxxWeaver extends ACxxWeaver {
      * @param update if true, the weaver will update its state to use the rebuilt
      *               tree instead of the original tree
      */
-    public boolean rebuildAst(boolean update) {
+    public synchronized boolean rebuildAst(boolean update) {
         // Check if inside apply
 
         // Write current tree to a temporary folder owned by this weaver instance
@@ -1097,10 +1248,13 @@ public class CxxWeaver extends ACxxWeaver {
             return true;
         }
 
-        App rebuiltApp = createApp(writtenFiles, rebuildOptions, extraOptions);
-
-        // Restore current bases
-        currentBases = previousBases;
+        App rebuiltApp;
+        try {
+            rebuiltApp = createApp(writtenFiles, rebuildOptions, extraOptions);
+        } finally {
+            // Restore current bases even when Clang or AST construction fails.
+            currentBases = previousBases;
+        }
 
         // Creating an app automatically pushes the App in the Context
         context.popApp();
@@ -1171,7 +1325,7 @@ public class CxxWeaver extends ACxxWeaver {
         }
     }
 
-    public Object getUserField(ClavaNode node, String fieldName) {
+    public synchronized Object getUserField(ClavaNode node, String fieldName) {
         // Get node values
         Map<String, Object> values = getUserValues().get(node);
         if (values == null) {
@@ -1181,7 +1335,7 @@ public class CxxWeaver extends ACxxWeaver {
         return values.get(fieldName);
     }
 
-    public Object setUserField(ClavaNode node, String fieldName, Object value) {
+    public synchronized Object setUserField(ClavaNode node, String fieldName, Object value) {
         // Get node values
         Map<String, Object> values = getUserValues().get(node);
 
@@ -1194,11 +1348,11 @@ public class CxxWeaver extends ACxxWeaver {
         return values.put(fieldName, value);
     }
 
-    public List<File> getSources() {
-        return currentSources;
+    public synchronized List<File> getSources() {
+        return currentSources == null ? Collections.emptyList() : List.copyOf(currentSources);
     }
 
-    public boolean clearUserField(ClavaNode node) {
+    public synchronized boolean clearUserField(ClavaNode node) {
         return getUserValues().remove(node) != null;
     }
 
@@ -1207,13 +1361,13 @@ public class CxxWeaver extends ACxxWeaver {
         return LANGUAGES;
     }
 
-    public void pushAst() {
+    public synchronized void pushAst() {
         // Create a copy of app and push it
         App clonedApp = (App) getApp().copy(true);
         weaverData.pushAst(clonedApp);
     }
 
-    public void pushAst(App app) {
+    public synchronized void pushAst(App app) {
         // Adjust context in case it is different
         if (app.getContext() != getContex()) {
             ClavaLog.debug("Pushing app with different context, might happen due to serialization/deserialization");
@@ -1223,16 +1377,16 @@ public class CxxWeaver extends ACxxWeaver {
         weaverData.pushAst(app);
     }
 
-    public void popAst() {
+    public synchronized void popAst() {
         // Discard app and user values
         weaverData.popAst();
     }
 
-    public Integer nextId(String prefix) {
+    public synchronized Integer nextId(String prefix) {
         return accMap.add(prefix);
     }
 
-    public List<Include> getAvailableIncludes() {
+    public synchronized List<Include> getAvailableIncludes() {
         // Search on sources and normal includes
 
         List<File> searchPaths = new ArrayList<>();
@@ -1382,7 +1536,7 @@ public class CxxWeaver extends ACxxWeaver {
                 node -> ClavaCommonLanguage.getJoinPointName(node), node -> node.getScopeChildren());
     }
 
-    public void clearAppHistory() {
+    public synchronized void clearAppHistory() {
         context.clearAppHistory();
     }
 }

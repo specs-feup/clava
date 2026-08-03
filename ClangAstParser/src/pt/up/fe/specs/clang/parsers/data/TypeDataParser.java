@@ -56,6 +56,7 @@ import pt.up.fe.specs.clava.ast.type.enums.ElaboratedTypeKeyword;
 import pt.up.fe.specs.clava.ast.type.enums.TypeDependency;
 import pt.up.fe.specs.clava.ast.type.enums.UnaryTransformTypeKind;
 import pt.up.fe.specs.clava.language.ReferenceQualifier;
+import pt.up.fe.specs.util.SpecsLogs;
 import pt.up.fe.specs.util.utilities.LineStream;
 
 /**
@@ -395,7 +396,7 @@ public class TypeDataParser {
     public static DataStore parseUnresolvedUsingTypeData(LineStream lines, ClangAstData parserData) {
         DataStore data = parseTypeData(lines, parserData);
 
-        System.out.println("UNRESOLVED: " + data);
+        SpecsLogs.debug("Unresolved type data: " + data);
 
         return data;
     }

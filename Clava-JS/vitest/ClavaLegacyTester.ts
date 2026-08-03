@@ -33,6 +33,10 @@ export class ClavaLegacyTester extends WeaverLegacyTester {
       ClavaJavaTypes.CxxWeaverOption.CHECK_SYNTAX,
       this.checkWovenCodeSyntax,
     );
+    this.set(
+      ClavaJavaTypes.CxxWeaverOption.WOVEN_CODE_FOLDERNAME,
+      this.WORK_FOLDER,
+    );
     this.set(ClavaJavaTypes.CxxWeaverOption.DISABLE_CLAVA_INFO, true);
     this.set(ClavaJavaTypes.CxxWeaverOption.DISABLE_CODE_GENERATION);
 

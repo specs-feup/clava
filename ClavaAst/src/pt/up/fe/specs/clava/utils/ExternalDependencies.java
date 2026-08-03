@@ -56,6 +56,10 @@ public class ExternalDependencies {
      *            if true, ignores remote dependencies (e.g., git)
      */
     public ExternalDependencies(boolean disableRemoteDependencies) {
+        this(disableRemoteDependencies, GitRepos.newSession());
+    }
+
+    private ExternalDependencies(boolean disableRemoteDependencies, GitRepos gitRepos) {
         this.includes = new LinkedHashSet<>();
         this.sources = new LinkedHashSet<>();
         this.projects = new LinkedHashMap<>();
@@ -64,7 +68,7 @@ public class ExternalDependencies {
         this.disableRemoteDependencies = disableRemoteDependencies;
         // this.unresolvedRepos = new ArrayList<>();
         // this.unresolvedReposPaths = new ArrayList<>();
-        this.gitRepos = new GitRepos();
+        this.gitRepos = gitRepos;
     }
 
     public void setDisableRemoteDependencies(boolean disableRemoteDependencies) {
@@ -76,7 +80,7 @@ public class ExternalDependencies {
     }
 
     public ExternalDependencies copy() {
-        ExternalDependencies copy = new ExternalDependencies(disableRemoteDependencies);
+        ExternalDependencies copy = new ExternalDependencies(disableRemoteDependencies, gitRepos);
 
         copy.includes.addAll(includes);
         copy.sources.addAll(sources);
@@ -86,14 +90,15 @@ public class ExternalDependencies {
         // this.unresolvedRepos.addAll(unresolvedRepos);
         // this.unresolvedReposPaths.addAll(unresolvedReposPaths);
 
-        // Object is like a cache, can be shared
-        copy.gitRepos = gitRepos;
-
         return copy;
     }
 
     public void setGitRepos(GitRepos gitRepos) {
         this.gitRepos = gitRepos;
+    }
+
+    public void close() {
+        gitRepos.close();
     }
 
     public void addInclude(File file) {

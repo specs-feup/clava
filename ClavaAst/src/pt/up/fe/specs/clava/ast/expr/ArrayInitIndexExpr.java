@@ -17,6 +17,7 @@ import java.util.Collection;
 
 import org.suikasoft.jOptions.Interfaces.DataStore;
 
+import pt.up.fe.specs.clava.ClavaLog;
 import pt.up.fe.specs.clava.ClavaNode;
 
 /**
@@ -38,7 +39,7 @@ public class ArrayInitIndexExpr extends Expr {
         if (!hasChildren()) {
             return "";
         }
-        System.out.println("CHILDREN: " + getChildren());
+        ClavaLog.debug("Array initialization index children: " + getChildren());
         return super.getCode();
     }
 

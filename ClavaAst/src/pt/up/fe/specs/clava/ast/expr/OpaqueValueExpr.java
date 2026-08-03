@@ -17,6 +17,7 @@ import java.util.Collection;
 
 import org.suikasoft.jOptions.Interfaces.DataStore;
 
+import pt.up.fe.specs.clava.ClavaLog;
 import pt.up.fe.specs.clava.ClavaNode;
 
 /**
@@ -37,7 +38,7 @@ public class OpaqueValueExpr extends Expr {
 
     @Override
     public String getCode() {
-        System.out.println("OPAQUE CODE:" + get(ID));
+        ClavaLog.debug("Opaque value code: " + get(ID));
         return getSourceExpr().getCode();
     }
 }

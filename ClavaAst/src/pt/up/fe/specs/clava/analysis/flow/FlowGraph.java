@@ -19,6 +19,8 @@ package pt.up.fe.specs.clava.analysis.flow;
 
 import java.util.ArrayList;
 
+import pt.up.fe.specs.clava.ClavaLog;
+
 /**
  * Abstract class that represents a generic flow graph. It is a directed graph
  * by definition
@@ -142,7 +144,7 @@ public abstract class FlowGraph implements ToDot {
      * @param edge
      */
     public void removeEdge(FlowEdge edge) {
-	System.out.println(this.edges.contains(edge));
+	ClavaLog.debug(() -> "Removing edge present=" + this.edges.contains(edge));
 	if (this.edges.contains(edge))
 	    this.edges.remove(edge);
     }

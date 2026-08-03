@@ -1,20 +1,10 @@
 import Clava from "@specs-feup/clava/api/clava/Clava.js";
 import ClavaJoinPoints from "@specs-feup/clava/api/clava/ClavaJoinPoints.js";
 import Io from "@specs-feup/lara/api/lara/Io.js";
-import path from "path";
+import { fileURLToPath } from "url";
 
-const referenceFolder = Clava.getWeavingFolder();
-const clavaFolder = path.dirname(path.dirname(path.dirname(referenceFolder)));
-const headerFilePath = path.join(
-    clavaFolder,
-    "ClavaWeaver",
-    "resources",
-    "clava",
-    "test",
-    "api",
-    "cpp",
-    "src",
-    "add_header_file.h"
+const headerFilePath = fileURLToPath(
+    new URL("./cpp/src/add_header_file.h", import.meta.url)
 );
 
 const headerFile = Io.getPath(headerFilePath);

@@ -4,10 +4,11 @@ import Io from "@specs-feup/lara/api/lara/Io.js";
 import Query from "@specs-feup/lara/api/weaver/Query.js";
 
 // Manually add header file
-const headerFile = Io.getPath("cxx_weaver_output/rebuild.h");
+const weavingFolder = Clava.getWeavingFolder();
+const headerFile = Io.getPath(weavingFolder, "rebuild.h");
 
 const $file = ClavaJoinPoints.file(headerFile);
-Clava.addFile($file, "cxx_weaver_output");
+Clava.addFile($file);
 
 console.log("Stack size before push: " + Clava.getStackSize());
 Clava.pushAst();

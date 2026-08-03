@@ -99,7 +99,7 @@ public class DataFlowGraph extends FlowGraph {
         this.addNode(interfaceNode);
         BasicBlockNode start = (BasicBlockNode) cfg.findNode(0);
         if (CFGUtils.hasBasicBlockOfType(cfg, BasicBlockNodeType.IF)) {
-            System.out.println(cfg.toDot());
+            ClavaLog.debug(cfg::toDot);
             buildGraphTopLevelConditional(start);
             // Join all top-level flows to the interface node
             for (FlowNode n : this.nodes) {
@@ -350,7 +350,7 @@ public class DataFlowGraph extends FlowGraph {
                     pragmaIter = CFGUtils.parsePragma(statement.getCode());
                 } else {
                     DataFlowNode node = buildStatement(statement);
-                    System.out.println(node.toDot());
+                    ClavaLog.debug(node::toDot);
                     if (node == nullNode)
                         continue;
                     node.setTopLevel(topLevel);
