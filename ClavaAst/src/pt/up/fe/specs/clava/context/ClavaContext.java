@@ -18,6 +18,7 @@ import org.suikasoft.jOptions.Datakey.DataKey;
 import org.suikasoft.jOptions.Datakey.KeyFactory;
 import pt.up.fe.specs.clava.SourceLocation;
 import pt.up.fe.specs.clava.ast.extra.App;
+import pt.up.fe.specs.clava.utils.ExternalDependencies;
 import pt.up.fe.specs.util.SpecsCheck;
 import pt.up.fe.specs.util.SpecsCollections;
 import pt.up.fe.specs.util.utilities.CachedItems;
@@ -52,6 +53,9 @@ public class ClavaContext extends ADataClass<ClavaContext> {
             .generic("cachedFilepaths", () -> new CachedItems<String, String>(SourceLocation::canonicalPath, true));
 
     private final List<App> appStack;
+    private final Set<ExternalDependencies> externalDependencies =
+            Collections.newSetFromMap(new IdentityHashMap<>());
+
 
     public ClavaContext() {
         // Set arguments
@@ -75,6 +79,30 @@ public class ClavaContext extends ADataClass<ClavaContext> {
 
     public ClavaFactory getFactory() {
         return get(FACTORY);
+    }
+
+    public ExternalDependencies ownExternalDependencies(ExternalDependencies dependencies) {
+        externalDependencies.add(dependencies);
+        return dependencies;
+    }
+
+    public void closeExternalDependencies() {
+        RuntimeException failure = null;
+        for (var dependencies : externalDependencies) {
+            try {
+                dependencies.close();
+            } catch (RuntimeException error) {
+                if (failure == null) {
+                    failure = error;
+                } else {
+                    failure.addSuppressed(error);
+                }
+            }
+        }
+        externalDependencies.clear();
+        if (failure != null) {
+            throw failure;
+        }
     }
 
     public Optional<App> pushApp(App newApp) {

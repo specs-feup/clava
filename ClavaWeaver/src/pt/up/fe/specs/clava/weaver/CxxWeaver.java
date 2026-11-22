@@ -230,6 +230,7 @@ public class CxxWeaver extends ACxxWeaver {
     private ClavaWeaverData weaverData;
     private final Map<String, FileChannel> outputFolderLocks = new HashMap<>();
     private boolean loggingPolicyAcquired;
+    private Standard inferredStandard;
 
     public CxxWeaver() {
         loggingPolicyAcquired = false;
@@ -250,6 +251,7 @@ public class CxxWeaver extends ACxxWeaver {
         currentSourceFolders = null;
         originalSourceFolders = null;
         userFlags = null;
+        inferredStandard = null;
 
         // Set, in order to filter repeated messages
         // Linked, to preserve order
@@ -305,6 +307,8 @@ public class CxxWeaver extends ACxxWeaver {
      */
     @Override
     protected boolean begin(List<File> sources, File outputDir, DataStore args) {
+        // Reading other options can materialize the default standard in the store.
+        boolean inferStandard = !args.hasValue(ClavaOptions.STANDARD);
         setData(args);
         LoggingPolicy.acquire(this.dataStore.get(CxxWeaverOption.DISABLE_CLAVA_INFO));
         loggingPolicyAcquired = true;
@@ -347,8 +351,9 @@ public class CxxWeaver extends ACxxWeaver {
         this.originalSourceFolders = new ArrayList<>(originalSourceFoldersSet);
 
         // If args does not have a standard, add a standard one based on the input files
-        if (!this.dataStore.hasValue(ClavaOptions.STANDARD)) {
-            this.dataStore.add(ClavaOptions.STANDARD, getStandard());
+        if (inferStandard) {
+            inferredStandard = inferStandardFromSources();
+            this.dataStore.set(ClavaOptions.STANDARD, inferredStandard);
         }
 
         var parserOptions = buildParserOptions(dataStore);
@@ -374,16 +379,6 @@ public class CxxWeaver extends ACxxWeaver {
         }
 
         return true;
-    }
-
-    @Override
-    public synchronized boolean run(DataStore dataStore) {
-        try {
-            return super.run(dataStore);
-        } catch (RuntimeException | Error exception) {
-            releaseRuntimeLeases();
-            throw exception;
-        }
     }
 
     private String getOutputFolderName() {
@@ -582,7 +577,10 @@ public class CxxWeaver extends ACxxWeaver {
             return this.dataStore.get(ClavaOptions.STANDARD);
         }
 
-        // Determine standard based on implementation files
+        return inferStandardFromSources();
+    }
+
+    private Standard inferStandardFromSources() {
         boolean isCxx = false;
         boolean isC = false;
 
@@ -881,10 +879,43 @@ public class CxxWeaver extends ACxxWeaver {
      */
     @Override
     public synchronized boolean end() {
+        boolean result;
         try {
-            return super.end();
+            result = super.end();
+        } catch (RuntimeException | Error failure) {
+            try {
+                cleanupSession();
+            } catch (RuntimeException | Error cleanupError) {
+                failure.addSuppressed(cleanupError);
+            }
+            throw failure;
+        }
+        cleanupSession();
+        return result;
+    }
+
+    @Override
+    protected void onBeginFailure() {
+        cleanupSession();
+    }
+
+    private void cleanupSession() {
+        try {
+            try {
+                rebuildWeavingFolders.forEach(this::deleteRebuildWeavingFolder);
+            } finally {
+                context.closeExternalDependencies();
+            }
         } finally {
-            releaseRuntimeLeases();
+            try {
+                ClavaData.clearContextCache(context);
+                if (inferredStandard != null && dataStore.get(ClavaOptions.STANDARD.getName()) == inferredStandard) {
+                    dataStore.remove(ClavaOptions.STANDARD);
+                }
+            } finally {
+                reset();
+                releaseRuntimeLeases();
+            }
         }
     }
 
@@ -900,43 +931,31 @@ public class CxxWeaver extends ACxxWeaver {
     @Override
     protected boolean close() {
 
-        try {
-            getAppTry().ifPresent(app -> {
-                if (!app.getTranslationUnits().isEmpty()) {
-                    if (this.dataStore.get(CxxWeaverOption.CHECK_SYNTAX)) {
-                        SpecsLogs.msgInfo("Checking woven code syntax...");
-                        rebuildAst(false);
-                    }
-
-                    // Terminate weaver execution with final steps required and writing output files
-
-                    // Write output files if code generation is not disabled
-                    if (!this.dataStore.get(CxxWeaverOption.DISABLE_CODE_GENERATION)) {
-                        writeCode(getWeavingFolder());
-                    }
-
-                    // Write CMake helper files
-                    if (this.dataStore.get(CxxWeaverOption.GENERATE_CMAKE_HELPER_FILES)) {
-                        generateCmakerHelperFiles();
-                    }
+        getAppTry().ifPresent(app -> {
+            if (!app.getTranslationUnits().isEmpty()) {
+                if (this.dataStore.get(CxxWeaverOption.CHECK_SYNTAX)) {
+                    SpecsLogs.msgInfo("Checking woven code syntax...");
+                    rebuildAst(false);
                 }
-            });
-        } finally {
-            rebuildWeavingFolders.forEach(this::deleteRebuildWeavingFolder);
-        }
+
+                // Terminate weaver execution with final steps required and writing output files
+
+                // Write output files if code generation is not disabled
+                if (!this.dataStore.get(CxxWeaverOption.DISABLE_CODE_GENERATION)) {
+                    writeCode(getWeavingFolder());
+                }
+
+                // Write CMake helper files
+                if (this.dataStore.get(CxxWeaverOption.GENERATE_CMAKE_HELPER_FILES)) {
+                    generateCmakerHelperFiles();
+                }
+            }
+        });
 
         if ((messagesToUser != null) && !messagesToUser.isEmpty()) {
             ClavaLog.info(" - Messages -");
             messagesToUser.forEach(ClavaLog::info);
         }
-
-        getAppTry().ifPresent(app -> {
-            app.getExternalDependencies().close();
-            ClavaData.clearAllCaches(app.getDescendantsAndSelfStream().collect(Collectors.toList()));
-        });
-
-        // Clear weaver data
-        reset();
 
         return true;
     }

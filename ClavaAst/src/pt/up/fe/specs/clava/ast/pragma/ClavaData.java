@@ -15,11 +15,13 @@ package pt.up.fe.specs.clava.ast.pragma;
 
 import java.util.Arrays;
 import java.util.HashMap;
-import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 
 import com.google.gson.Gson;
+
+import org.suikasoft.jOptions.Datakey.DataKey;
+import org.suikasoft.jOptions.Datakey.KeyFactory;
 
 import pt.up.fe.specs.clava.ClavaNode;
 import pt.up.fe.specs.clava.ClavaNodes;
@@ -43,26 +45,26 @@ public class ClavaData {
      * id-based cache within a context preserves data across AST copies while
      * preventing independent WeaverEngine instances from sharing entries.
      */
-    private static final Map<ClavaContext, Map<String, String>> CLAVA_DATA_CACHE = new IdentityHashMap<>();
+    private static final DataKey<Map<String, String>> CACHE = KeyFactory
+            .generic("clavaDataCache", () -> new HashMap<String, String>());
 
-    private static Map<String, String> getContextCache(ClavaNode node) {
-        // AST snapshots copy nodes but keep their origin. Use the origin's
-        // context so data remains visible across push/pop snapshots.
-        ClavaContext context = node.getOrigin().getContext();
-        return CLAVA_DATA_CACHE.computeIfAbsent(context, ignored -> new HashMap<>());
+    private static ClavaContext getCacheOwner(ClavaNode node) {
+        // AST snapshots copy nodes but keep their origin.
+        return node.getOrigin().getContext();
     }
 
-    /**
-     * @param node
-     * @return If a node has a Data object in cache.
-     */
     public static synchronized boolean hasData(ClavaNode node) {
-        return getContextCache(node).containsKey(node.getId());
+        var owner = getCacheOwner(node);
+        return owner.hasValue(CACHE) && owner.get(CACHE).containsKey(node.getId());
     }
 
     public static synchronized void setData(ClavaNode node, String data) {
-        getContextCache(node).put(node.getId(), data);
-        
+        var owner = getCacheOwner(node);
+        if (!owner.hasValue(CACHE)) {
+            owner.set(CACHE, new HashMap<>());
+        }
+        owner.get(CACHE).put(node.getId(), data);
+
         Pragma pragma = getClavaData(node);
         if (pragma != null) {
             pragma.setContent(KEYWORD_DATA + " " + data);
@@ -74,17 +76,23 @@ public class ClavaData {
     }
     
     public static synchronized String getCacheData(ClavaNode node) {
-        return getContextCache(node).get(node.getId());
+        var owner = getCacheOwner(node);
+        return owner.hasValue(CACHE) ? owner.get(CACHE).get(node.getId()) : null;
     }
 
     public static synchronized void clearAllCaches(List<ClavaNode> nodes) {
-        nodes.forEach((node) -> {
-            Map<String, String> contextCache = getContextCache(node);
-            contextCache.remove(node.getId());
-            if (contextCache.isEmpty()) {
-                CLAVA_DATA_CACHE.remove(node.getOrigin().getContext());
+        for (var node : nodes) {
+            var owner = getCacheOwner(node);
+            if (owner.hasValue(CACHE)) {
+                owner.get(CACHE).remove(node.getId());
             }
-        });
+        }
+    }
+
+    public static synchronized void clearContextCache(ClavaContext context) {
+        if (context.hasValue(CACHE)) {
+            context.get(CACHE).clear();
+        }
     }
 
     /**

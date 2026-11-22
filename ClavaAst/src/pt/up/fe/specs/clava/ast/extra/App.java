@@ -116,7 +116,7 @@ public class App extends ClavaNode {
     }
 
     public ExternalDependencies getExternalDependencies() {
-        return get(EXTERNAL_DEPENDENCIES);
+        return getContext().ownExternalDependencies(get(EXTERNAL_DEPENDENCIES));
     }
 
     public void setIdsAlias(Map<String, String> idsAlias) {
