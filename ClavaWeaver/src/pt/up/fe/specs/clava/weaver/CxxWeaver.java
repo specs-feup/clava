@@ -1231,17 +1231,16 @@ public class CxxWeaver extends ACxxWeaver {
         writtenFiles.stream()
                 .forEach(writtenFile -> rebuildBases.put(SpecsIo.getCanonicalFile(writtenFile), tempFolder));
 
-        currentBases = rebuildBases;
-        if (!update) {
-            CodeParser codeParser = newCodeParser();
-            codeParser.set(ParallelCodeParser.SYNTAX_ONLY, true);
-            codeParser.parse(writtenFiles, addSourceIncludes(writtenFiles, rebuildOptions, extraOptions), context);
-            currentBases = previousBases;
-            return true;
-        }
-
         App rebuiltApp;
+        currentBases = rebuildBases;
         try {
+            if (!update) {
+                CodeParser codeParser = newCodeParser();
+                codeParser.set(ParallelCodeParser.SYNTAX_ONLY, true);
+                codeParser.parse(writtenFiles, addSourceIncludes(writtenFiles, rebuildOptions, extraOptions), context);
+                return true;
+            }
+
             rebuiltApp = createApp(writtenFiles, rebuildOptions, extraOptions);
         } finally {
             // Restore current bases even when Clang or AST construction fails.
