@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -99,6 +100,53 @@ describe("parallel Clava instances", () => {
       { engineName: "Clava", functionName: "parallel_a", id: "parallel0" },
       { engineName: "Clava", functionName: "parallel_b", id: "parallel0" },
     ]);
+  });
+
+  it("rejects a shared output folder across JVMs and allows it after shutdown", async () => {
+    const context = await Weaver.createContext();
+    const outputRoot = fs.mkdtempSync(path.join(os.tmpdir(), "clava-output-lock-"));
+    const probe = () => spawnSync(process.execPath, [
+      "--input-type=module", "--eval", `
+        import { createWeaverContext } from "@specs-feup/lara/code/WeaverContext.ts";
+        import JavaTypes from "@specs-feup/lara/api/lara/util/JavaTypes.ts";
+        import ClavaJavaTypes from "./api/clava/ClavaJavaTypes.ts";
+        import { weaverConfig } from "./code/WeaverConfiguration.ts";
+
+        const context = await createWeaverContext(weaverConfig, { _: [], $0: "" });
+        context.datastore.set(JavaTypes.LaraiKeys.OUTPUT_FOLDER, new JavaTypes.File(process.argv[1]));
+        context.datastore.set(ClavaJavaTypes.CxxWeaverOption.DISABLE_WEAVING, true);
+        context.datastore.set(ClavaJavaTypes.CxxWeaverOption.DISABLE_CODE_GENERATION, true);
+        try {
+          context.start();
+        } finally {
+          context.shutdown();
+        }
+        process.exit(0);
+      `, outputRoot,
+    ], { encoding: "utf8", timeout: 20_000 });
+
+    try {
+      context.datastore.set(JavaTypes.LaraiKeys.OUTPUT_FOLDER, new JavaTypes.File(outputRoot));
+      context.datastore.set(ClavaJavaTypes.CxxWeaverOption.DISABLE_WEAVING, true);
+      context.datastore.set(ClavaJavaTypes.CxxWeaverOption.DISABLE_CODE_GENERATION, true);
+      context.start();
+
+      const blocked = probe();
+      expect(blocked.error).toBeUndefined();
+      expect(blocked.status).not.toBe(0);
+      expect(blocked.stderr).toContain("already owned by another active CxxWeaver");
+
+      context.shutdown();
+      const released = probe();
+      expect(released.error).toBeUndefined();
+      expect(released.status, released.stderr).toBe(0);
+    } finally {
+      try {
+        context.shutdown();
+      } finally {
+        fs.rmSync(outputRoot, { recursive: true, force: true });
+      }
+    }
   });
 
   it("rejects a shared woven-output folder and releases it after shutdown", async () => {

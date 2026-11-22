@@ -77,10 +77,6 @@ public class ClavaData {
         return getContextCache(node).get(node.getId());
     }
 
-    public static synchronized void clearAllCaches() {
-        CLAVA_DATA_CACHE.clear();
-    }
-
     public static synchronized void clearAllCaches(List<ClavaNode> nodes) {
         nodes.forEach((node) -> {
             Map<String, String> contextCache = getContextCache(node);

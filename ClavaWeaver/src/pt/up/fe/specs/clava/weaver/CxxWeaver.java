@@ -41,6 +41,12 @@ import pt.up.fe.specs.util.utilities.StringLines;
 import pt.up.fe.specs.util.logging.SpecsLoggerTag;
 
 import java.io.File;
+import java.io.IOException;
+import java.nio.channels.FileChannel;
+import java.nio.channels.OverlappingFileLockException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.*;
 import java.util.Map.Entry;
 import java.util.stream.Collectors;
@@ -222,11 +228,10 @@ public class CxxWeaver extends ACxxWeaver {
     private AccumulatorMap<String> accMap;
 
     private ClavaWeaverData weaverData;
-    private Set<String> outputFolderKeys;
+    private final Map<String, FileChannel> outputFolderLocks = new HashMap<>();
     private boolean loggingPolicyAcquired;
 
     public CxxWeaver() {
-        outputFolderKeys = new HashSet<>();
         loggingPolicyAcquired = false;
         reset();
     }
@@ -391,39 +396,74 @@ public class CxxWeaver extends ACxxWeaver {
 
         synchronized (ACTIVE_OUTPUT_FOLDERS) {
             CxxWeaver owner = ACTIVE_OUTPUT_FOLDERS.get(canonicalPath);
-            if (owner != null && owner != this) {
-                throw new IllegalStateException("Output folder '" + canonicalPath
-                        + "' is already owned by another active CxxWeaver");
+            if (owner == this) {
+                return;
+            }
+            if (owner != null) {
+                throw outputFolderInUse(canonicalPath);
             }
 
-            ACTIVE_OUTPUT_FOLDERS.put(canonicalPath, this);
-            outputFolderKeys.add(canonicalPath);
+            Path destination = Path.of(canonicalPath);
+            // Keep the lock outside the generated tree so code generation cannot replace it.
+            // Leave the lock file in place so all processes continue to lock the same inode.
+            Path lockPath = destination.resolveSibling("." + destination.getFileName() + ".clava.lock");
+            try {
+                Files.createDirectories(lockPath.getParent());
+                FileChannel channel = FileChannel.open(lockPath, StandardOpenOption.CREATE, StandardOpenOption.WRITE);
+                boolean acquired = false;
+                try {
+                    acquired = channel.tryLock() != null;
+                    if (!acquired) {
+                        throw outputFolderInUse(canonicalPath);
+                    }
+
+                    outputFolderLocks.put(canonicalPath, channel);
+                    ACTIVE_OUTPUT_FOLDERS.put(canonicalPath, this);
+                } catch (OverlappingFileLockException e) {
+                    throw outputFolderInUse(canonicalPath);
+                } finally {
+                    if (!acquired) {
+                        channel.close();
+                    }
+                }
+            } catch (IOException e) {
+                throw new IllegalStateException("Could not lock output folder '" + canonicalPath + "'", e);
+            }
+        }
+    }
+
+    private static IllegalStateException outputFolderInUse(String canonicalPath) {
+        return new IllegalStateException("Output folder '" + canonicalPath
+                + "' is already owned by another active CxxWeaver");
+    }
+
+    private void releaseOutputFolder(String canonicalPath, FileChannel channel) {
+        try {
+            // Closing the channel releases its lock.
+            channel.close();
+        } catch (IOException e) {
+            SpecsLogs.warn("Could not release output folder '" + canonicalPath + "'", e);
+        } finally {
+            ACTIVE_OUTPUT_FOLDERS.remove(canonicalPath);
         }
     }
 
     private void releaseOutputFolder(File outputFolder) {
         String canonicalPath = SpecsIo.getCanonicalPath(outputFolder);
         synchronized (ACTIVE_OUTPUT_FOLDERS) {
-            if (ACTIVE_OUTPUT_FOLDERS.get(canonicalPath) == this) {
-                ACTIVE_OUTPUT_FOLDERS.remove(canonicalPath);
-            }
-            outputFolderKeys.remove(canonicalPath);
+            releaseOutputFolder(canonicalPath, outputFolderLocks.remove(canonicalPath));
         }
     }
 
     private void releaseOutputFolders() {
         synchronized (ACTIVE_OUTPUT_FOLDERS) {
-            outputFolderKeys.forEach(outputFolder -> {
-                if (ACTIVE_OUTPUT_FOLDERS.get(outputFolder) == this) {
-                    ACTIVE_OUTPUT_FOLDERS.remove(outputFolder);
-                }
-            });
-            outputFolderKeys.clear();
+            outputFolderLocks.forEach(this::releaseOutputFolder);
+            outputFolderLocks.clear();
         }
     }
 
     private boolean ownsOutputFolder(File outputFolder) {
-        return outputFolderKeys.contains(SpecsIo.getCanonicalPath(outputFolder));
+        return outputFolderLocks.containsKey(SpecsIo.getCanonicalPath(outputFolder));
     }
 
     private List<String> buildParserOptions(DataStore args) {
