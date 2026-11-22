@@ -1,6 +1,11 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import {
+  registerJoinpointMapper,
+  unwrapJoinPoint,
+  wrapJoinPoint,
+} from "@specs-feup/lara/api/LaraJoinPoint.ts";
 import IdGenerator from "@specs-feup/lara/api/lara/util/IdGenerator.ts";
 import Query from "@specs-feup/lara/api/weaver/Query.ts";
 import Weaver from "@specs-feup/lara/api/weaver/Weaver.ts";
@@ -11,9 +16,12 @@ import ClavaJavaTypes from "./clava/ClavaJavaTypes.ts";
 
 describe("parallel Clava instances", () => {
   it("keeps each static API call attached to its own WeaverEngine", async () => {
+    class SessionFunctionJp extends FunctionJp {}
+
     async function runInstance(
       filename: string,
       functionName: string,
+      wrapper: typeof FunctionJp,
     ): Promise<{ engineName: string; id: string; functionName: string }> {
       const context = await Weaver.createContext();
       const outputRoot = fs.mkdtempSync(
@@ -48,8 +56,12 @@ describe("parallel Clava instances", () => {
           }
 
           first.data = { owner: functionName };
+          const javaFunction = unwrapJoinPoint(first);
+          registerJoinpointMapper({ function: wrapper });
+          expect(wrapJoinPoint(javaFunction).constructor).toBe(wrapper);
 
           await new Promise<void>((resolve) => setImmediate(resolve));
+          expect(wrapJoinPoint(javaFunction).constructor).toBe(wrapper);
           const second = Query.search(FunctionJp, functionName).first();
           const compatibilityGlobal = (
             globalThis as {
@@ -79,8 +91,8 @@ describe("parallel Clava instances", () => {
     }
 
     const names = await Promise.all([
-      runInstance("parallel-a.cpp", "parallel_a"),
-      runInstance("parallel-b.cpp", "parallel_b"),
+      runInstance("parallel-a.cpp", "parallel_a", SessionFunctionJp),
+      runInstance("parallel-b.cpp", "parallel_b", FunctionJp),
     ]);
 
     expect(names).toEqual([

@@ -161,21 +161,12 @@ public class ParallelCodeParser extends CodeParser {
             // A failed submission/collection must not leave parser workers or their native child processes behind.
             futureTUnits.forEach(future -> future.cancel(true));
             executor.shutdownNow();
-            boolean executorTerminated = false;
             try {
-                executorTerminated = executor.awaitTermination(1, TimeUnit.MINUTES);
-                if (!executorTerminated) {
+                if (!executor.awaitTermination(1, TimeUnit.MINUTES)) {
                     SpecsLogs.warn("Parser executor did not terminate within one minute");
                 }
             } catch (InterruptedException e) {
-                executor.shutdownNow();
                 Thread.currentThread().interrupt();
-            }
-
-            // Delete the parsing root only after all workers have stopped. Leaving it behind is safer than deleting
-            // files while a native parser may still be using them.
-            if (executorTerminated) {
-                SpecsIo.deleteFolder(parsingFolder);
             }
         }
 

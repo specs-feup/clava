@@ -885,14 +885,6 @@ public class CxxWeaver extends ACxxWeaver {
             rebuildWeavingFolders.forEach(this::deleteRebuildWeavingFolder);
         }
 
-        if (this.dataStore != null) {
-            // Re-enable output
-            if (this.dataStore.get(CxxWeaverOption.DISABLE_CLAVA_INFO)) {
-                SpecsLogs.getSpecsLogger().setLevelAll(null);
-                ClavaLog.getLogger().setLevelAll(null);
-            }
-        }
-
         if ((messagesToUser != null) && !messagesToUser.isEmpty()) {
             ClavaLog.info(" - Messages -");
             messagesToUser.forEach(ClavaLog::info);
