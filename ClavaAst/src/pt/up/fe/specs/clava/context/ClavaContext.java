@@ -18,7 +18,7 @@ import org.suikasoft.jOptions.Datakey.DataKey;
 import org.suikasoft.jOptions.Datakey.KeyFactory;
 import pt.up.fe.specs.clava.SourceLocation;
 import pt.up.fe.specs.clava.ast.extra.App;
-import pt.up.fe.specs.clava.utils.ExternalDependencies;
+import pt.up.fe.specs.git.GitRepos;
 import pt.up.fe.specs.util.SpecsCheck;
 import pt.up.fe.specs.util.SpecsCollections;
 import pt.up.fe.specs.util.utilities.CachedItems;
@@ -27,7 +27,11 @@ import pt.up.fe.specs.util.utilities.IdGenerator;
 import java.io.File;
 import java.util.*;
 
-public class ClavaContext extends ADataClass<ClavaContext> {
+/**
+ * State of one parse session: node ids, the node factory, the App history, ClavaData, and resources acquired while
+ * weaving. The weaver creates a context per session and closes it when the session ends.
+ */
+public class ClavaContext extends ADataClass<ClavaContext> implements AutoCloseable {
 
     /// DATAKEYS BEGIN
 
@@ -53,9 +57,10 @@ public class ClavaContext extends ADataClass<ClavaContext> {
             .generic("cachedFilepaths", () -> new CachedItems<String, String>(SourceLocation::canonicalPath, true));
 
     private final List<App> appStack;
-    private final Set<ExternalDependencies> externalDependencies =
-            Collections.newSetFromMap(new IdentityHashMap<>());
-
+    // ClavaData values by node id. Ids are only unique inside one context.
+    private final Map<String, String> clavaData = Collections.synchronizedMap(new HashMap<>());
+    private GitRepos gitRepos;
+    private boolean closed;
 
     public ClavaContext() {
         // Set arguments
@@ -81,27 +86,33 @@ public class ClavaContext extends ADataClass<ClavaContext> {
         return get(FACTORY);
     }
 
-    public ExternalDependencies ownExternalDependencies(ExternalDependencies dependencies) {
-        externalDependencies.add(dependencies);
-        return dependencies;
+    /** ClavaData values of the nodes created in this context, keyed by node id. */
+    public Map<String, String> getClavaData() {
+        return clavaData;
     }
 
-    public void closeExternalDependencies() {
-        RuntimeException failure = null;
-        for (var dependencies : externalDependencies) {
-            try {
-                dependencies.close();
-            } catch (RuntimeException error) {
-                if (failure == null) {
-                    failure = error;
-                } else {
-                    failure.addSuppressed(error);
-                }
-            }
+    /** Git clones private to this context, created on first use and deleted by {@link #close()}. */
+    public synchronized GitRepos getGitRepos() {
+        if (closed) {
+            throw new IllegalStateException("Cannot acquire Git clones from a closed ClavaContext");
         }
-        externalDependencies.clear();
-        if (failure != null) {
-            throw failure;
+        if (gitRepos == null) {
+            gitRepos = GitRepos.newSession();
+        }
+        return gitRepos;
+    }
+
+    /**
+     * Ends the session that owns this context: deletes its Git clones and its ClavaData. Nodes of this context stay
+     * readable, without data.
+     */
+    @Override
+    public synchronized void close() {
+        closed = true;
+        clavaData.clear();
+        if (gitRepos != null) {
+            gitRepos.close();
+            gitRepos = null;
         }
     }
 

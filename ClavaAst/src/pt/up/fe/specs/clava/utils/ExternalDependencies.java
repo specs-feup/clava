@@ -44,22 +44,32 @@ public class ExternalDependencies {
 
     // private List<String> unresolvedRepos;
     // private List<String> unresolvedReposPaths;
-    private GitRepos gitRepos;
+    // Resolved on first use, so a session only creates a clone folder when it needs one
+    private Supplier<GitRepos> gitRepos;
 
     public ExternalDependencies() {
         this(false);
     }
 
     /**
-     * 
+     * Uses the process-wide Git clone cache.
+     *
      * @param disableRemoteDependencies
      *            if true, ignores remote dependencies (e.g., git)
      */
     public ExternalDependencies(boolean disableRemoteDependencies) {
-        this(disableRemoteDependencies, GitRepos.newSession());
+        this(disableRemoteDependencies, GitRepos::new);
     }
 
-    private ExternalDependencies(boolean disableRemoteDependencies, GitRepos gitRepos) {
+    /**
+     * @param gitRepos
+     *            provides the clones; whoever supplies them owns their cleanup
+     */
+    public ExternalDependencies(Supplier<GitRepos> gitRepos) {
+        this(false, gitRepos);
+    }
+
+    private ExternalDependencies(boolean disableRemoteDependencies, Supplier<GitRepos> gitRepos) {
         this.includes = new LinkedHashSet<>();
         this.sources = new LinkedHashSet<>();
         this.projects = new LinkedHashMap<>();
@@ -94,11 +104,7 @@ public class ExternalDependencies {
     }
 
     public void setGitRepos(GitRepos gitRepos) {
-        this.gitRepos = gitRepos;
-    }
-
-    public void close() {
-        gitRepos.close();
+        this.gitRepos = () -> gitRepos;
     }
 
     public void addInclude(File file) {
@@ -119,7 +125,7 @@ public class ExternalDependencies {
     }
 
     private File getFolderFromGit(String gitRepository, String path) {
-        File baseFolder = gitRepos.getFolder(gitRepository);
+        File baseFolder = gitRepos.get().getFolder(gitRepository);
 
         return path == null ? baseFolder : new File(baseFolder, path);
     }

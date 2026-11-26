@@ -90,17 +90,12 @@ function javaJoinPoints(): JavaJoinPoint[] {
 describe("wrapJoinPoint", () => {
   registerSourceCode(code);
 
-  // Mappers are module state shared with other test files in this worker
-  const savedMappers = [...getJoinpointMappers()];
-  const restoreMappers = () => {
-    clearJoinpointMappers();
-    getJoinpointMappers().push(...savedMappers);
-  };
-  afterEach(restoreMappers);
+  // Each test runs in its own session, so mappers registered here do not leak
 
   it("wraps every join point as the class its joinPointType maps to, with a cold and a warm cache", () => {
     const javaJps = javaJoinPoints();
-    restoreMappers(); // starts with an empty cache
+    // A mapper that maps nothing invalidates the warm cache without changing any mapping
+    registerJoinpointMapperFunction(() => undefined);
 
     const jpTypesPerJavaClass = new Map<string, Set<string>>();
     for (let round = 0; round < 2; round++) {

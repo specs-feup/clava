@@ -116,7 +116,11 @@ public class App extends ClavaNode {
     }
 
     public ExternalDependencies getExternalDependencies() {
-        return getContext().ownExternalDependencies(get(EXTERNAL_DEPENDENCIES));
+        if (!hasValue(EXTERNAL_DEPENDENCIES)) {
+            // Clones belong to the parse session, which deletes them when it closes
+            set(EXTERNAL_DEPENDENCIES, new ExternalDependencies(getContext()::getGitRepos));
+        }
+        return get(EXTERNAL_DEPENDENCIES);
     }
 
     public void setIdsAlias(Map<String, String> idsAlias) {

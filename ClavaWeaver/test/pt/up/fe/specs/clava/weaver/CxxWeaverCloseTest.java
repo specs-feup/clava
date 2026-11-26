@@ -26,7 +26,6 @@ import pt.up.fe.specs.clava.ClavaOptions;
 import pt.up.fe.specs.clava.ast.extra.App;
 import pt.up.fe.specs.clava.ast.pragma.ClavaData;
 import pt.up.fe.specs.clava.language.Standard;
-import pt.up.fe.specs.clava.utils.ExternalDependencies;
 import pt.up.fe.specs.clava.weaver.options.CxxWeaverOption;
 
 import pt.up.fe.specs.util.SpecsIo;
@@ -73,7 +72,7 @@ public class CxxWeaverCloseTest {
     }
 
     @Test
-    void sequentialRunsRestoreCallerWorkspaceAndExplicitStandard() throws IOException {
+    void sequentialRunsLeaveCallerOptionsUntouched() throws IOException {
         var weaver = new CxxWeaver();
         var options = options();
         var source = Files.writeString(outputRoot.resolve("original.c"), "int original;").toFile();
@@ -82,10 +81,11 @@ public class CxxWeaverCloseTest {
         options.set(ClavaOptions.STANDARD, Standard.C99);
         try {
             weaver.run(new String[] { "one.c" }, new String[] { "int one;" }, options);
-            var firstTemporarySource = options.get(LaraiKeys.WORKSPACE_FOLDER).getFiles().getFirst();
+            var firstTemporarySource = sessionSource(weaver);
+            assertEquals(originals, options.get(LaraiKeys.WORKSPACE_FOLDER));
             weaver.run(new String[] { "two.c" }, new String[] { "int two;" }, options);
             assertFalse(firstTemporarySource.exists());
-            var secondTemporarySource = options.get(LaraiKeys.WORKSPACE_FOLDER).getFiles().getFirst();
+            var secondTemporarySource = sessionSource(weaver);
             weaver.end();
             assertFalse(secondTemporarySource.exists());
             assertEquals(originals, options.get(LaraiKeys.WORKSPACE_FOLDER));
@@ -93,6 +93,10 @@ public class CxxWeaverCloseTest {
         } finally {
             weaver.end();
         }
+    }
+
+    private static File sessionSource(CxxWeaver weaver) {
+        return weaver.getData().orElseThrow().get(LaraiKeys.WORKSPACE_FOLDER).getFiles().getFirst();
     }
 
     private DataStore options() {
@@ -104,9 +108,9 @@ public class CxxWeaverCloseTest {
 
     private static void assertCleanRetry(LifecycleWeaver weaver, DataStore options) {
         var failedApp = weaver.lastApp;
-        var dependencies = weaver.lastDependencies;
         assertTrue(weaver.getAppTry().isEmpty());
-        assertTrue(dependencies.closed);
+        // The failed session's context is closed: no new clones, no data
+        assertThrows(IllegalStateException.class, failedApp.getContext()::getGitRepos);
         assertNull(ClavaData.getCacheData(failedApp));
         assertNull(ClavaData.getCacheData(weaver.detached));
         assertFalse(options.hasValue(LaraiKeys.WORKSPACE_FOLDER));
@@ -120,7 +124,6 @@ public class CxxWeaverCloseTest {
 
     private static final class LifecycleWeaver extends CxxWeaver {
         private App lastApp;
-        private TestDependencies lastDependencies;
         private ClavaNode detached;
         private boolean failBegin;
 
@@ -128,9 +131,8 @@ public class CxxWeaverCloseTest {
         public App createApp(List<File> sources, List<String> parserOptions) {
             var app = super.createApp(sources, parserOptions);
             lastApp = app;
-            lastDependencies = new TestDependencies();
-            app.set(App.EXTERNAL_DEPENDENCIES, lastDependencies);
             app.getExternalDependencies();
+            app.getContext().getGitRepos();
             ClavaData.setData(app, "{}");
             detached = app.getContext().getFactory().literalDecl("int detached;");
             ClavaData.setData(detached, "{}");
@@ -142,16 +144,6 @@ public class CxxWeaverCloseTest {
 
     }
 
-    private static final class TestDependencies extends ExternalDependencies {
-        private boolean closed;
-
-        @Override
-        public void close() {
-            super.close();
-            closed = true;
-        }
-    }
-
     @Test
     public void testCloseDoesNotDeleteCwdFolders() throws IOException {
         File sentinelWoven = new File("__clava_woven", "sentinel.txt");
@@ -160,7 +152,9 @@ public class CxxWeaverCloseTest {
             SpecsIo.write(sentinelWoven, "user content");
             SpecsIo.write(sentinelSrc, "user content");
 
-            new CxxWeaver().close();
+            var weaver = new CxxWeaver();
+            weaver.close();
+            weaver.dispose();
 
             assertTrue(sentinelWoven.isFile(), "close() deleted an unrelated '__clava_woven' folder");
             assertTrue(sentinelSrc.isFile(), "close() deleted an unrelated '__clava_src' folder");
