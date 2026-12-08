@@ -48,4 +48,8 @@ public class CBenchTest {
         new CTester("bench/2mm.c", "bench/2mm.h", "bench/polybench.h").test();
     }
 
+    @Test
+    public void testIcrc1() {
+        new CTester("bench/icrc1.c").test();
+    }
 }
