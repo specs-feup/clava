@@ -28,7 +28,8 @@ jobs:
     # On branch deletion GitHub reports the default branch's SHA; building
     # that event would mislead the branch resolver.
     if: github.event.deleted != true
-    runs-on: ubuntu-latest
+    # The SYSTEM mode CUDA tests need clang++-18, which ubuntu-26.04 does not ship.
+    runs-on: ubuntu-24.04
 
     outputs:
       lara_ref: ${{ env.lara_ref }}
