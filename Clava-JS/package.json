@@ -66,19 +66,19 @@
   "homepage": "https://github.com/specs-feup/clava#readme",
   "dependencies": {
     "@specs-feup/lara": "^4.0.0",
-    "cytoscape": "^3.34.4"
+    "cytoscape": "^3.35.1"
   },
   "devDependencies": {
     "@types/debug": "^4.1.12",
     "@types/java": "^0.9.6",
     "@types/node": "^24.0.0",
     "@types/yargs": "^17.0.35",
-    "@vitest/coverage-v8": "^5.1.0",
-    "eslint-plugin-tsdoc": "^0.5.0",
-    "oxfmt": "^0.76.0",
-    "oxlint": "^1.91.0",
-    "oxlint-tsgolint": "^7.0.2006",
-    "typescript": "^7.0.2",
-    "vitest": "^5.1.0"
+    "@vitest/coverage-v8": "^5.1.2",
+    "eslint-plugin-tsdoc": "^0.5.4",
+    "oxfmt": "^0.84.0",
+    "oxlint": "^1.99.0",
+    "oxlint-tsgolint": "^7.1.2000",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
   }
 }
