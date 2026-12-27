@@ -299,8 +299,7 @@ public class ParallelCodeParser extends CodeParser {
         // Only show output of console after parsing is done, when using parallel parsing
         boolean streamConsoleOutput = !get(PARALLEL_PARSING);
 
-        ClangAstDumper clangParser = new ClangAstDumper(streamConsoleOutput, clangFiles.clangExecutable(),
-                clangFiles.builtinIncludeFlags(), clangFiles.systemResourceDir(), this)
+        ClangAstDumper clangParser = new ClangAstDumper(streamConsoleOutput, clangFiles, this)
                 .setSystemIncludesThreshold(get(SYSTEM_INCLUDES_THRESHOLD));
 
         counter.print(sourceFile);

@@ -85,7 +85,7 @@ public class ClangResources {
             var systemResourceDir = libcMode == LibcMode.SYSTEM && useBuiltinCuda
                     ? findSystemClangResourceDir(null)
                     : null;
-            return new ClangFiles(clangExecutable, List.of(), systemResourceDir, libcMode);
+            return new ClangFiles(clangExecutable, List.of(), systemResourceDir, libcMode, null);
         }
 
         var resourceFolder = getClangResourceFolder();
@@ -104,8 +104,9 @@ public class ClangResources {
         }
 
         var includes = prepareIncludes(manifest, libcMode);
+        var llvmMajor = getCurrentAsset(manifest, getExecutableKind()).llvm_major();
         var systemResourceDir = libcMode == LibcMode.SYSTEM && useBuiltinCuda
-                ? prepareSystemClangResourceDir(manifest)
+                ? findSystemClangResourceDir(llvmMajor)
                 : null;
 
         if (useBuiltinCuda) {
@@ -116,7 +117,7 @@ public class ClangResources {
         updateLastUsedAndCleanupStaleVersions(resourceFolder, includes.extractedFolder());
 
         var newFiles = new CachedClangFiles(new ClangFiles(clangExecutable, includes.flags(), systemResourceDir,
-                libcMode),
+                libcMode, llvmMajor),
                 includes.extractedFolder());
         var existingFiles = CLANG_FILES_CACHE.putIfAbsent(key, newFiles);
         var selectedFiles = existingFiles == null ? newFiles : existingFiles;
@@ -201,8 +202,12 @@ public class ClangResources {
         return executable;
     }
 
+    private static String getExecutableKind() {
+        return ClangAstDumper.usePlugin() ? "plugin" : "tool";
+    }
+
     private File prepareExecutable(ClangDumperManifest manifest, File resourceFolder) {
-        var kind = ClangAstDumper.usePlugin() ? "plugin" : "tool";
+        var kind = getExecutableKind();
         var filename = ClangAstDumper.usePlugin() ? "libplugin.so"
                 : SupportedPlatform.getCurrentPlatform().isWindows() ? "clang-dumper.exe" : "clang-dumper";
 
@@ -324,12 +329,6 @@ public class ClangResources {
         SpecsLogs.debug(() -> "Include flags: " + includeFlags);
 
         return new PreparedIncludes(includeFlags, extractedFolder);
-    }
-
-    private File prepareSystemClangResourceDir(ClangDumperManifest manifest) {
-        var executableKind = ClangAstDumper.usePlugin() ? "plugin" : "tool";
-        var llvmMajor = getCurrentAsset(manifest, executableKind).llvm_major();
-        return findSystemClangResourceDir(llvmMajor);
     }
 
     private File findSystemClangResourceDir(Integer llvmMajor) {

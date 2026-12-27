@@ -695,7 +695,7 @@ public class ClangResourcesTest {
         assertEquals(LibcMode.SYSTEM,
                 ClangResources.resolveLibcMode(dumper.toFile(), LibcMode.AUTO, true));
         assertThrows(IllegalArgumentException.class,
-                () -> new ClangFiles(dumper.toFile(), List.of(), null, LibcMode.AUTO));
+                () -> new ClangFiles(dumper.toFile(), List.of(), null, LibcMode.AUTO, null));
     }
 
     private CodeParser newParser(String cudaPath) {

@@ -17,8 +17,11 @@ import java.io.File;
 import java.util.List;
 import java.util.Objects;
 
+/**
+ * @param llvmMajor LLVM version of the dumper, or null if it is a local build
+ */
 public record ClangFiles(File clangExecutable, List<String> builtinIncludeFlags, File systemResourceDir,
-                         LibcMode libcMode) {
+                         LibcMode libcMode, Integer llvmMajor) {
 
     public ClangFiles {
         Objects.requireNonNull(libcMode, "libcMode");

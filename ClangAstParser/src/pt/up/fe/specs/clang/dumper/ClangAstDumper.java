@@ -17,6 +17,7 @@ import org.suikasoft.jOptions.Interfaces.DataStore;
 import org.suikasoft.jOptions.JOptionsUtils;
 import org.suikasoft.jOptions.streamparser.LineStreamParser;
 import pt.up.fe.specs.clang.ClangAstKeys;
+import pt.up.fe.specs.clang.ClangFiles;
 import pt.up.fe.specs.clang.ClangResources;
 import pt.up.fe.specs.clang.LibcMode;
 import pt.up.fe.specs.clang.cilk.CilkParser;
@@ -74,9 +75,7 @@ public class ClangAstDumper {
 
     private final List<File> workingFolders;
     private File lastWorkingFolder;
-    private File clangExecutable;
-    private List<String> builtinIncludeFlags;
-    private File systemResourceDir;
+    private final ClangFiles clangFiles;
     private int systemIncludesThreshold;
     private final ClangResources clangResources;
     private boolean validationOnly;
@@ -90,20 +89,14 @@ public class ClangAstDumper {
      * @param dumpStdOut
      * @param useCustomResources
      * @param streamConsoleOutput
-     * @param clangExecutable
-     * @param builtinIncludeFlags
-     * @param systemResourceDir
+     * @param clangFiles
      * @param parserConfig
      */
-    public ClangAstDumper(boolean streamConsoleOutput,
-                          File clangExecutable, List<String> builtinIncludeFlags, File systemResourceDir,
-                          CodeParser parserConfig) {
+    public ClangAstDumper(boolean streamConsoleOutput, ClangFiles clangFiles, CodeParser parserConfig) {
 
         this.streamConsoleOutput = streamConsoleOutput;
 
-        this.clangExecutable = clangExecutable;
-        this.builtinIncludeFlags = builtinIncludeFlags;
-        this.systemResourceDir = systemResourceDir;
+        this.clangFiles = clangFiles;
 
         this.workingFolders = new ArrayList<>();
         this.lastWorkingFolder = null;
@@ -159,14 +152,12 @@ public class ClangAstDumper {
                 LocalOptionsKeys.getProvider().getStoreDefinition());
 
         List<String> arguments = new ArrayList<>();
-        if (USE_PLUGIN && SpecsPlatforms.isLinux()) {
-            arguments.add("clang-16");
-            arguments.add("-c");
-
-            arguments.add("-Xclang");
-            arguments.add("-load");
-            arguments.add("-Xclang");
-            arguments.add(clangExecutable.getAbsolutePath());
+        if (USE_PLUGIN) {
+            // The plugin only loads in the LLVM version it was built with
+            var llvmMajor = clangFiles.llvmMajor();
+            arguments.add(llvmMajor == null ? "clang" : "clang-" + llvmMajor);
+            arguments.add("-fsyntax-only");
+            arguments.add("-fplugin=" + clangFiles.clangExecutable().getAbsolutePath());
             arguments.add("-Xclang");
             arguments.add("-plugin");
             arguments.add("-Xclang");
@@ -180,7 +171,7 @@ public class ClangAstDumper {
             arguments.add("-Xclang");
             arguments.add(SYSTEM_HEADER_THRESHOLD_OPTION + systemIncludesThreshold);
         } else {
-            arguments.add(clangExecutable.getAbsolutePath());
+            arguments.add(clangFiles.clangExecutable().getAbsolutePath());
 
             arguments.add(sourceFile.getAbsolutePath());
 
@@ -278,8 +269,8 @@ public class ClangAstDumper {
             arguments.add(standard.isCxx() ? "c++" : "c");
         }
 
-        if (systemResourceDir != null) {
-            arguments.add("-resource-dir=" + systemResourceDir.getAbsolutePath());
+        if (clangFiles.systemResourceDir() != null) {
+            arguments.add("-resource-dir=" + clangFiles.systemResourceDir().getAbsolutePath());
         }
 
         // The parser has already resolved the libc policy before creating this per-file configuration.
@@ -289,7 +280,7 @@ public class ClangAstDumper {
 
         // Add bundled includes according to libc/cxx settings. Their flags keep Clang's default search order: C files
         // do not see C++ headers, and the user's -isystem folders are searched first.
-        arguments.addAll(builtinIncludeFlags);
+        arguments.addAll(clangFiles.builtinIncludeFlags());
 
         // Add local system includes
         for (String systemInclude : localData.get(LocalOptionsKeys.SYSTEM_INCLUDES).getStringList()) {
@@ -300,6 +291,11 @@ public class ClangAstDumper {
         arguments.addAll(ArgumentsParser.newCommandLine().parse(config.get(ClavaOptions.FLAGS)));
 
         arguments.addAll(config.get(ClavaOptions.FLAGS_LIST));
+
+        // Clang only applies -x to the files that come after it
+        if (USE_PLUGIN) {
+            arguments.add(sourceFile.getAbsolutePath());
+        }
 
         ClavaLog.debug(() -> "Calling Clang AST Dumper: " + arguments);
 
