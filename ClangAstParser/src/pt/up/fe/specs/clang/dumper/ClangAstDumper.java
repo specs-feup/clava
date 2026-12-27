@@ -285,10 +285,10 @@ public class ClangAstDumper {
         // The parser has already resolved the libc policy before creating this per-file configuration.
         if (config.get(ClangAstKeys.LIBC_CXX_MODE) == LibcMode.BUILTIN_AND_LIBC) {
             arguments.add("-nostdinc");
-            arguments.add("-nostdinc++");
         }
 
-        // Add bundled includes according to libc/cxx settings
+        // Add bundled includes according to libc/cxx settings. Their flags keep Clang's default search order: C files
+        // do not see C++ headers, and the user's -isystem folders are searched first.
         arguments.addAll(builtinIncludeFlags);
 
         // Add local system includes

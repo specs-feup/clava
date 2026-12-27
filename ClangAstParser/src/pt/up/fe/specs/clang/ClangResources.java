@@ -42,6 +42,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Consumer;
 import java.util.regex.Pattern;
 
 public class ClangResources {
@@ -51,7 +52,7 @@ public class ClangResources {
     private static final String RELEASES_FOLDERNAME = "releases";
     private static final String INCLUDES_FOLDERNAME = "includes";
     private static final String ENTRYPOINTS_FILENAME = "entrypoints.json";
-    private static final Set<String> INCLUDE_FLAGS = Set.of("-isystem", "-iframework");
+    private static final Set<String> INCLUDE_FLAGS = Set.of("-cxx-isystem", "-idirafter");
     // Excludes shell metacharacters, since processes are launched through 'cmd /c' on Windows
     private static final Pattern INCLUDE_DIRECTORY = Pattern.compile("[A-Za-z0-9_+./-]+");
     private static final Duration STALE_CACHE_MAX_AGE = Duration.ofDays(60);
@@ -89,7 +90,7 @@ public class ClangResources {
 
         var resourceFolder = getClangResourceFolder();
         var manifest = ClangAstWebResource.getManifest(resourceFolder);
-        File clangExecutable = prepareResources(manifest, resourceFolder);
+        File clangExecutable = prepareExecutable(manifest, resourceFolder);
         var libcMode = resolveLibcMode(clangExecutable, requestedLibcMode, forceSystemLibc);
         var key = libcMode.name() + "_" + useBuiltinCuda + "_" + source + "_" + resourceFolder.getAbsolutePath();
         var cached = CLANG_FILES_CACHE.get(key);
@@ -164,11 +165,7 @@ public class ClangResources {
                 return false;
             }
 
-            CacheFiles.touch(includesFolder.toPath());
-            if (!isIncludesCacheValid(includesFolder)) {
-                throw invalidIncludesCache(includesFolder, includesFolder.getName());
-            }
-
+            useCachedFolder(includesFolder, ClangResources::getIncludeFlags);
             return true;
         });
     }
@@ -204,44 +201,20 @@ public class ClangResources {
         return executable;
     }
 
-    private File prepareResources(ClangDumperManifest manifest, File resourceFolder) {
-        SupportedPlatform platform = SupportedPlatform.getCurrentPlatform();
+    private File prepareExecutable(ClangDumperManifest manifest, File resourceFolder) {
+        var kind = ClangAstDumper.usePlugin() ? "plugin" : "tool";
+        var filename = ClangAstDumper.usePlugin() ? "libplugin.so"
+                : SupportedPlatform.getCurrentPlatform().isWindows() ? "clang-dumper.exe" : "clang-dumper";
 
-        var executableKind = ClangAstDumper.usePlugin() ? "plugin" : "tool";
-        var asset = getCurrentAsset(manifest, executableKind);
-        File executable = CacheFiles.installFile(getClangCacheRoot().toPath(),
-                new File(resourceFolder, asset.filename()),
-                ClangAstWebResource.getAssetResource(asset), asset.sha256(),
-                "clang-dumper asset '" + asset.filename() + "'");
+        var asset = getCurrentAsset(manifest, kind);
+        var folder = installArchive(getClangCacheRoot(), new File(resourceFolder, kind), asset,
+                ClangAstWebResource.getAssetResource(asset), unpacked -> {
+                    if (!new File(unpacked, filename).isFile()) {
+                        throw new RuntimeException("Could not find '" + filename + "' in '" + unpacked + "'");
+                    }
+                });
 
-        if (platform.isWindows()) {
-            unblockWindowsFile(executable);
-        }
-
-        if (platform.isLinux() || platform.isMacOs()) {
-            SpecsSystem.runProcess(Arrays.asList("chmod", "+x", executable.getAbsolutePath()), false, true);
-        }
-
-        return executable;
-    }
-
-    private void unblockWindowsFile(File executable) {
-        var command = List.of(SpecsSystem.getWindowsPowershell(), "-NoLogo", "-NoProfile", "-NonInteractive",
-                "-ExecutionPolicy", "Bypass",
-                "-Command",
-                "Unblock-File",
-                "-Path",
-                "\"" + executable.getAbsolutePath() + "\"",
-                "-ErrorAction",
-                "Stop"
-        );
-
-        var output = SpecsSystem.runProcess(command, true, true);
-        if (output.getReturnValue() == 0) {
-            SpecsLogs.info("Successfully unblocked dumper executable");
-        } else {
-            SpecsLogs.info("Could not unblock dumper executable");
-        }
+        return new File(folder, filename);
     }
 
     public File getClangResourceFolder() {
@@ -411,56 +384,52 @@ public class ClangResources {
     }
 
     private File prepareIncludesFolder(ClangDumperManifest manifest) {
-        var includesAsset = getCurrentAsset(manifest, "includes");
-        return resolveIncludes(getClangCacheRoot(), includesAsset,
-                ClangAstWebResource.getAssetResource(includesAsset));
+        var asset = getCurrentAsset(manifest, "includes");
+        return installArchive(getClangCacheRoot(), getSharedIncludesFolder(getClangCacheRoot(), asset.sha256()), asset,
+                ClangAstWebResource.getAssetResource(asset), ClangResources::getIncludeFlags);
     }
 
-    static File resolveIncludes(File cacheFolder, ClangDumperManifestAsset includesAsset,
-                                FileResourceProvider archiveResource) {
-        var extractedFolder = getSharedIncludesFolder(cacheFolder, includesAsset.sha256());
-        var existingFolder = useExistingIncludes(cacheFolder, extractedFolder, includesAsset.sha256());
+    /**
+     * Downloads, verifies and unpacks a release archive, or reuses the folder if it was already published.
+     *
+     * @param validator throws an exception if the unpacked folder is not usable
+     */
+    static File installArchive(File cacheFolder, File destination, ClangDumperManifestAsset asset,
+                               FileResourceProvider archiveResource, Consumer<File> validator) {
+        var existingFolder = useExistingFolder(cacheFolder, destination, validator);
         if (existingFolder != null) {
             return existingFolder;
         }
 
-        var includesRoot = extractedFolder.getParentFile().toPath();
-        CacheFiles.deleteUnlockedStagingLocks(cacheFolder.toPath(), includesRoot);
-        var stagingFolder = CacheFiles.createStagingDirectory(cacheFolder.toPath(), includesRoot,
-                "." + includesAsset.sha256() + ".tmp-");
+        var parent = destination.getParentFile().toPath();
+        CacheFiles.deleteUnlockedStagingLocks(cacheFolder.toPath(), parent);
+        var stagingFolder = CacheFiles.createStagingDirectory(cacheFolder.toPath(), parent,
+                "." + destination.getName() + ".tmp-");
         try {
             var downloadFolder = CacheFiles.createTemporaryDirectory(stagingFolder.path(), ".download-");
             try {
                 var archive = archiveResource.write(downloadFolder.toFile());
                 if (archive == null || !archive.isFile()) {
-                    throw new RuntimeException("Could not download clang-dumper includes archive '"
-                            + includesAsset.filename() + "'");
+                    throw new RuntimeException("Could not download clang-dumper asset '" + asset.filename() + "'");
                 }
 
-                if (!CacheFiles.hasExpectedSha256(archive, includesAsset.sha256())) {
-                    throw new RuntimeException("Downloaded clang-dumper asset '" + includesAsset.filename()
-                            + "' does not match expected SHA-256 '" + includesAsset.sha256() + "'");
+                if (!CacheFiles.hasExpectedSha256(archive, asset.sha256())) {
+                    throw new RuntimeException("Downloaded clang-dumper asset '" + asset.filename()
+                            + "' does not match expected SHA-256 '" + asset.sha256() + "'");
                 }
 
-                if (!SpecsIo.extractZip(archive, stagingFolder.path().toFile())) {
-                    throw new RuntimeException("Could not extract clang-dumper includes archive '"
-                            + includesAsset.filename() + "'");
-                }
+                CacheFiles.extractTarXz(archive, stagingFolder.path());
+            } catch (IOException e) {
+                throw new UncheckedIOException("Could not unpack clang-dumper asset '" + asset.filename() + "'", e);
             } finally {
                 CacheFiles.delete(downloadFolder);
             }
 
-            getIncludeFlags(stagingFolder.path().toFile());
-            existingFolder = useExistingIncludes(cacheFolder, extractedFolder, includesAsset.sha256());
-            if (existingFolder != null) {
-                return existingFolder;
-            }
-
-            var publishedFolder = CacheFiles.publish(stagingFolder.path(), extractedFolder.toPath()).toFile();
-            existingFolder = useExistingIncludes(cacheFolder, publishedFolder, includesAsset.sha256());
+            validator.accept(stagingFolder.path().toFile());
+            CacheFiles.publish(stagingFolder.path(), destination.toPath());
+            existingFolder = useExistingFolder(cacheFolder, destination, validator);
             if (existingFolder == null) {
-                throw new RuntimeException("Published clang-dumper includes disappeared: '"
-                        + publishedFolder.getAbsolutePath() + "'");
+                throw new RuntimeException("Published clang-dumper asset disappeared: '" + destination + "'");
             }
 
             return existingFolder;
@@ -473,29 +442,30 @@ public class ClangResources {
         }
     }
 
-    private static File useExistingIncludes(File cacheFolder, File includesFolder, String sha256) {
-        if (!includesFolder.exists()) {
+    private static File useExistingFolder(File cacheFolder, File folder, Consumer<File> validator) {
+        if (!folder.exists()) {
             return null;
         }
 
         return CacheFiles.withMaintenanceLock(cacheFolder.toPath(), () -> {
-            if (!includesFolder.exists()) {
+            if (!folder.exists()) {
                 return null;
             }
 
-            CacheFiles.touch(includesFolder.toPath());
-            if (!isIncludesCacheValid(includesFolder)) {
-                throw invalidIncludesCache(includesFolder, sha256);
-            }
-
-            return includesFolder;
+            useCachedFolder(folder, validator);
+            return folder;
         });
     }
 
-    private static RuntimeException invalidIncludesCache(File includesFolder, String sha256) {
-        return new RuntimeException("Invalid clang-dumper includes cache directory '"
-                + includesFolder.getAbsolutePath() + "' for SHA-256 '" + sha256
-                + "'; delete this directory manually to regenerate");
+    /** Refreshes the last use of a published folder. Must run under the maintenance lock. */
+    private static void useCachedFolder(File folder, Consumer<File> validator) {
+        CacheFiles.touch(folder.toPath());
+        try {
+            validator.accept(folder);
+        } catch (RuntimeException e) {
+            throw new RuntimeException("Invalid clang-dumper cache directory '" + folder.getAbsolutePath()
+                    + "'; delete this directory manually to regenerate", e);
+        }
     }
 
     /**
@@ -555,16 +525,6 @@ public class ClangResources {
         var platform = getManifestPlatform();
         var arch = getManifestArch(platform);
         return manifest.getAsset(platform, arch, kind);
-    }
-
-    static boolean isIncludesCacheValid(File includesFolder) {
-        try {
-            getIncludeFlags(includesFolder);
-            return true;
-        } catch (RuntimeException e) {
-            SpecsLogs.info("Cached clang-dumper includes are invalid: " + includesFolder);
-            return false;
-        }
     }
 
     private void updateLastUsedAndCleanupStaleVersions(File resourceFolder, File includesFolder) {

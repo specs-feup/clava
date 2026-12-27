@@ -13,14 +13,20 @@
 
 package pt.up.fe.specs.clang;
 
+import org.apache.commons.compress.archivers.tar.TarArchiveEntry;
+import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream;
+import org.apache.commons.compress.archivers.tar.TarConstants;
+import org.apache.commons.compress.compressors.xz.XZCompressorOutputStream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import pt.up.fe.specs.clang.ClangAstKeys;
 import pt.up.fe.specs.clang.ClangAstWebResource.ClangDumperManifest;
 import pt.up.fe.specs.clang.ClangAstWebResource.ClangDumperManifestAsset;
 import pt.up.fe.specs.clang.ClangAstWebResource.LocalBuild;
 import pt.up.fe.specs.clang.ClangAstWebResource.Release;
+import pt.up.fe.specs.clang.codeparser.ClavaParserException;
 import pt.up.fe.specs.clang.codeparser.CodeParser;
 import pt.up.fe.specs.clang.dumper.ClangAstDumper;
 import pt.up.fe.specs.clang.parsers.TopLevelNodesParser;
@@ -49,8 +55,6 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.zip.ZipEntry;
-import java.util.zip.ZipOutputStream;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -123,32 +127,14 @@ public class ClangResourcesTest {
     }
 
     @Test
-    public void includesCacheValidationChecksEntrypointsButNotEveryFile() throws IOException {
-        var includesFolder = tempFolder.resolve("includes");
-        assertFalse(ClangResources.isIncludesCacheValid(includesFolder.toFile()));
-
-        Files.createDirectories(includesFolder.resolve("builtin"));
-        Files.writeString(includesFolder.resolve("entrypoints.json"), "[[\"-isystem\", \"builtin\"]]");
-        Files.writeString(includesFolder.resolve("builtin/header.h"), "original");
-        Files.writeString(includesFolder.resolve("unexpected.txt"), "extra");
-
-        assertTrue(ClangResources.isIncludesCacheValid(includesFolder.toFile()));
-
-        Files.writeString(includesFolder.resolve("builtin/header.h"), "modified");
-        assertTrue(ClangResources.isIncludesCacheValid(includesFolder.toFile()));
-        Files.writeString(includesFolder.resolve("entrypoints.json"), "[[\"-isystem\", \"missing\"]]");
-        assertFalse(ClangResources.isIncludesCacheValid(includesFolder.toFile()));
-    }
-
-    @Test
     public void entrypointsPreserveDeclaredFlagsAndOrder() throws IOException {
         var includesFolder = Files.createDirectories(tempFolder.resolve("includes"));
         var first = Files.createDirectories(includesFolder.resolve("first")).toRealPath();
         var second = Files.createDirectories(includesFolder.resolve("second")).toRealPath();
         Files.writeString(includesFolder.resolve("entrypoints.json"),
-                "[[\"-iframework\", \"second\"], [\"-isystem\", \"first\"]]");
+                "[[\"-cxx-isystem\", \"second\"], [\"-idirafter\", \"first\"]]");
 
-        assertEquals(List.of("-iframework", second.toString(), "-isystem", first.toString()),
+        assertEquals(List.of("-cxx-isystem", second.toString(), "-idirafter", first.toString()),
                 ClangResources.getIncludeFlags(includesFolder.toFile()));
     }
 
@@ -158,18 +144,19 @@ public class ClangResourcesTest {
             "{}",
             "[null]",
             "[[]]",
-            "[[\"-isystem\"]]",
-            "[[\"-isystem\", null]]",
+            "[[\"-idirafter\"]]",
+            "[[\"-idirafter\", null]]",
             "[[null, \"builtin\"]]",
-            "[[\"-isystem\", \"builtin\", \"-fplugin=evil.so\"]]",
+            "[[\"-idirafter\", \"builtin\", \"-fplugin=evil.so\"]]",
             "[[\"-fplugin=evil.so\", \"builtin\"]]",
-            "[[\"-isystem \", \"builtin\"]]",
+            "[[\"-idirafter \", \"builtin\"]]",
             "[[\"-include\", \"builtin\"]]",
-            "[[\"-isystem\", \"-fplugin=evil.so\"]]",
-            "[[\"-isystem\", \"builtin&calc\"]]",
-            "[[\"-isystem\", \"builtin/header.h\"]]",
-            "[[\"-isystem\", \"../outside\"]]",
-            "[[\"-isystem\", \"/\"]]"
+            "[[\"-isystem\", \"builtin\"]]",
+            "[[\"-idirafter\", \"-fplugin=evil.so\"]]",
+            "[[\"-idirafter\", \"builtin&calc\"]]",
+            "[[\"-idirafter\", \"builtin/header.h\"]]",
+            "[[\"-idirafter\", \"../outside\"]]",
+            "[[\"-idirafter\", \"/\"]]"
     })
     public void unsafeEntrypointsAreRejected(String entrypoints) throws IOException {
         var includesFolder = tempFolder.resolve("includes");
@@ -189,7 +176,7 @@ public class ClangResourcesTest {
         var includesFolder = Files.createDirectories(tempFolder.resolve("includes"));
         var outside = Files.createDirectories(tempFolder.resolve("outside"));
         Files.createSymbolicLink(includesFolder.resolve("link"), outside);
-        Files.writeString(includesFolder.resolve("entrypoints.json"), "[[\"-isystem\", \"link\"]]");
+        Files.writeString(includesFolder.resolve("entrypoints.json"), "[[\"-idirafter\", \"link\"]]");
 
         assertThrows(RuntimeException.class, () -> ClangResources.getIncludeFlags(includesFolder.toFile()));
     }
@@ -198,8 +185,8 @@ public class ClangResourcesTest {
     public void releasesWithTheSameIncludesShaShareOneExtraction() throws Exception {
         var archive = createIncludesArchive();
         var sha = sha256(archive);
-        var firstAsset = new ClangDumperManifestAsset("v1-includes.zip", "includes", "linux", "x64", 18, sha);
-        var secondAsset = new ClangDumperManifestAsset("v2-includes.zip", "includes", "linux", "x64", 18, sha);
+        var firstAsset = new ClangDumperManifestAsset("v1-includes.tar.xz", "includes", "linux", "x64", 18, sha);
+        var secondAsset = new ClangDumperManifestAsset("v2-includes.tar.xz", "includes", "linux", "x64", 18, sha);
         var firstManifest = new ClangDumperManifest(1, List.of(firstAsset));
         var secondManifest = new ClangDumperManifest(1, List.of(secondAsset));
         var firstRelease = Files.createDirectories(tempFolder.resolve("releases/v1"));
@@ -211,9 +198,9 @@ public class ClangResourcesTest {
         secondManifest.validate();
         assertNotEquals(firstRelease, secondRelease);
 
-        var firstIncludes = ClangResources.resolveIncludes(tempFolder.toFile(), firstAsset,
+        var firstIncludes = installIncludes(tempFolder.toFile(), firstAsset,
                 copyingResource(archive, firstWrites));
-        var secondIncludes = ClangResources.resolveIncludes(tempFolder.toFile(), secondAsset,
+        var secondIncludes = installIncludes(tempFolder.toFile(), secondAsset,
                 copyingResource(archive, secondWrites));
 
         assertEquals(firstAsset, firstManifest.getAsset("linux", "x64", "includes"));
@@ -221,7 +208,7 @@ public class ClangResourcesTest {
         assertEquals(firstIncludes, secondIncludes);
         assertEquals(1, firstWrites.get());
         assertEquals(0, secondWrites.get());
-        assertTrue(ClangResources.isIncludesCacheValid(firstIncludes));
+        assertFalse(ClangResources.getIncludeFlags(firstIncludes).isEmpty());
         try (var children = Files.list(tempFolder.resolve("includes"))) {
             assertEquals(1, children.filter(Files::isDirectory).count());
         }
@@ -232,38 +219,106 @@ public class ClangResourcesTest {
         var sha = "a".repeat(64);
         var invalidFolder = ClangResources.getSharedIncludesFolder(tempFolder.toFile(), sha);
         Files.createDirectories(invalidFolder.toPath());
-        Files.writeString(invalidFolder.toPath().resolve("entrypoints.json"), "[[\"-isystem\", \"missing\"]]");
+        Files.writeString(invalidFolder.toPath().resolve("entrypoints.json"), "[[\"-idirafter\", \"missing\"]]");
         var writes = new AtomicInteger();
-        var unusedArchive = tempFolder.resolve("unused.zip");
+        var unusedArchive = tempFolder.resolve("unused.tar.xz");
 
         var error = assertThrows(RuntimeException.class,
-                () -> ClangResources.resolveIncludes(tempFolder.toFile(),
-                        new ClangDumperManifestAsset("includes.zip", "includes", "linux", "x64", 18, sha),
+                () -> installIncludes(tempFolder.toFile(),
+                        new ClangDumperManifestAsset("includes.tar.xz", "includes", "linux", "x64", 18, sha),
                         copyingResource(unusedArchive, writes)));
 
         assertTrue(error.getMessage().contains(invalidFolder.getAbsolutePath()));
-        assertTrue(error.getMessage().contains(sha));
         assertTrue(error.getMessage().contains("delete this directory manually to regenerate"));
         assertTrue(invalidFolder.isDirectory());
-        assertEquals("[[\"-isystem\", \"missing\"]]", Files.readString(invalidFolder.toPath().resolve("entrypoints.json")));
+        assertEquals("[[\"-idirafter\", \"missing\"]]", Files.readString(invalidFolder.toPath().resolve("entrypoints.json")));
         assertEquals(0, writes.get());
     }
 
     @Test
     public void corruptNewDownloadIsRejectedWithoutRetry() throws IOException {
-        var source = Files.writeString(tempFolder.resolve("source"), "bad");
+        var archive = createIncludesArchive();
         var writes = new AtomicInteger();
-        var destination = tempFolder.resolve("release/tool").toFile();
+        var asset = new ClangDumperManifestAsset("includes.tar.xz", "includes", "linux", "x64", 18, HELLO_SHA256);
 
         assertThrows(RuntimeException.class,
-                () -> CacheFiles.installFile(tempFolder, destination, copyingResource(source, writes), HELLO_SHA256,
-                        "test asset"));
+                () -> installIncludes(tempFolder.toFile(), asset, copyingResource(archive, writes)));
 
         assertEquals(1, writes.get());
-        assertFalse(destination.exists());
-        try (var children = Files.list(destination.getParentFile().toPath())) {
-            assertTrue(children.noneMatch(path -> path.getFileName().toString().startsWith(".tool.tmp-")));
+        try (var children = Files.list(tempFolder.resolve("includes"))) {
+            assertEquals(0, children.count());
         }
+    }
+
+    @Test
+    public void unpackingKeepsExecutablePermissions() throws IOException {
+        assumeTrue(!SupportedPlatform.getCurrentPlatform().isWindows(), "Windows has no executable permission");
+
+        var archive = tempFolder.resolve("tool.tar.xz");
+        writeTarXz(archive, tar -> {
+            putFile(tar, "clang-dumper", 0755, "tool");
+            putFile(tar, "licenses/LLVM.txt", 0644, "license");
+        });
+        var unpacked = Files.createDirectory(tempFolder.resolve("unpacked"));
+        CacheFiles.extractTarXz(archive.toFile(), unpacked);
+
+        assertTrue(Files.isExecutable(unpacked.resolve("clang-dumper")));
+        assertFalse(Files.isExecutable(unpacked.resolve("licenses/LLVM.txt")));
+        assertEquals("license", Files.readString(unpacked.resolve("licenses/LLVM.txt")));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"../escape.h", "usr/../../escape.h", "/escape.h"})
+    public void unpackingRejectsPathsOutsideTheDestination(String name) throws IOException {
+        var archive = tempFolder.resolve("escape.tar.xz");
+        writeTarXz(archive, tar -> {
+            var entry = new TarArchiveEntry(name, true);
+            entry.setSize(0);
+            tar.putArchiveEntry(entry);
+            tar.closeArchiveEntry();
+        });
+        var unpacked = Files.createDirectory(tempFolder.resolve("unpacked"));
+
+        assertThrows(IOException.class, () -> CacheFiles.extractTarXz(archive.toFile(), unpacked));
+        assertFalse(Files.exists(tempFolder.resolve("escape.h")));
+    }
+
+    @Test
+    public void unpackingRejectsLinks() throws IOException {
+        for (var type : List.of(TarConstants.LF_SYMLINK, TarConstants.LF_LINK)) {
+            var archive = tempFolder.resolve("link" + type + ".tar.xz");
+            writeTarXz(archive, tar -> {
+                var entry = new TarArchiveEntry("link", type);
+                entry.setLinkName("/etc");
+                tar.putArchiveEntry(entry);
+                tar.closeArchiveEntry();
+            });
+            var unpacked = Files.createDirectory(tempFolder.resolve("unpacked" + type));
+
+            assertThrows(IOException.class, () -> CacheFiles.extractTarXz(archive.toFile(), unpacked));
+        }
+    }
+
+    @Test
+    public void builtinHeadersKeepClangSearchOrder() throws Exception {
+        var user = Files.createDirectories(tempFolder.resolve("user"));
+        Files.writeString(user.resolve("stdlib.h"), "#define USER_STDLIB 1\n");
+        var usesVector = Files.writeString(tempFolder.resolve("vector.c"), "#include <vector>\n");
+        var usesStdlib = Files.writeString(tempFolder.resolve("user.c"),
+                "#include <stdio.h>\n#include <stdlib.h>\n#ifndef USER_STDLIB\n#error bundled header\n#endif\n");
+        var cxx = Files.writeString(tempFolder.resolve("vector.cpp"),
+                "#include <vector>\n#include <cstdlib>\nstd::vector<int> values;\n");
+
+        assertThrows(ClavaParserException.class, () -> parseWithBuiltinHeaders(usesVector));
+        assertThrows(ClavaParserException.class, () -> parseWithBuiltinHeaders(usesStdlib));
+        assertDoesNotThrow(() -> parseWithBuiltinHeaders(usesStdlib, "-isystem", user.toString()));
+        assertDoesNotThrow(() -> parseWithBuiltinHeaders(cxx, "-std=c++17"));
+    }
+
+    private void parseWithBuiltinHeaders(Path source, String... flags) {
+        var parser = newParser("");
+        parser.set(ClangAstKeys.LIBC_CXX_MODE, LibcMode.BUILTIN_AND_LIBC);
+        parser.parse(List.of(source.toFile()), List.of(flags));
     }
 
     @Test
@@ -275,7 +330,7 @@ public class ClangResourcesTest {
         var source = Files.writeString(tempFolder.resolve("source"), "new");
 
         assertEquals(destination,
-                CacheFiles.installFile(tempFolder, destination, copyingResource(source, writes), HELLO_SHA256,
+                CacheFiles.installFile(tempFolder, destination, copyingResource(source, writes),
                         "test asset"));
         assertEquals(0, writes.get());
         assertEquals("cached", Files.readString(destination.toPath()));
@@ -285,14 +340,14 @@ public class ClangResourcesTest {
     public void concurrentInitializationLeavesOneValidIncludesTree() throws Exception {
         var archive = createIncludesArchive();
         var sha = sha256(archive);
-        var asset = new ClangDumperManifestAsset("includes.zip", "includes", "linux", "x64", 18, sha);
+        var asset = new ClangDumperManifestAsset("includes.tar.xz", "includes", "linux", "x64", 18, sha);
         var writes = new AtomicInteger();
         var executor = Executors.newFixedThreadPool(4);
         var futures = new ArrayList<Future<Path>>();
 
         try {
             for (int i = 0; i < 4; i++) {
-                futures.add(executor.submit(() -> ClangResources.resolveIncludes(tempFolder.toFile(), asset,
+                futures.add(executor.submit(() -> installIncludes(tempFolder.toFile(), asset,
                         copyingResource(archive, writes)).toPath()));
             }
 
@@ -306,7 +361,7 @@ public class ClangResourcesTest {
         }
 
         var finalFolder = ClangResources.getSharedIncludesFolder(tempFolder.toFile(), sha);
-        assertTrue(ClangResources.isIncludesCacheValid(finalFolder));
+        assertFalse(ClangResources.getIncludeFlags(finalFolder).isEmpty());
         assertTrue(writes.get() >= 1);
         try (var children = Files.list(finalFolder.toPath().getParent())) {
             var childPaths = children.toList();
@@ -366,7 +421,7 @@ public class ClangResourcesTest {
         var staleIncludes = Files.createDirectories(
                 ClangResources.getSharedIncludesFolder(clangCacheRoot.toFile(), "c".repeat(64)).toPath()
                         .resolve("builtin"));
-        Files.writeString(staleIncludes.getParent().resolve("entrypoints.json"), "[[\"-isystem\", \"builtin\"]]");
+        Files.writeString(staleIncludes.getParent().resolve("entrypoints.json"), "[[\"-idirafter\", \"builtin\"]]");
         var old = FileTime.from(Instant.now().minus(Duration.ofDays(61)));
         Files.setLastModifiedTime(staleRelease, old);
         Files.setLastModifiedTime(staleIncludes.getParent(), old);
@@ -387,12 +442,12 @@ public class ClangResourcesTest {
         var shared = Files.createDirectories(
                 ClangResources.getSharedIncludesFolder(clangCacheRoot.toFile(), sha).toPath());
         Files.createDirectories(shared.resolve("builtin"));
-        Files.writeString(shared.resolve("entrypoints.json"), "[[\"-isystem\", \"builtin\"]]");
+        Files.writeString(shared.resolve("entrypoints.json"), "[[\"-idirafter\", \"builtin\"]]");
         Files.setLastModifiedTime(shared, FileTime.from(Instant.now().minus(Duration.ofDays(61))));
         var writes = new AtomicInteger();
-        var unusedArchive = tempFolder.resolve("unused.zip");
-        var asset = new ClangDumperManifestAsset("includes.zip", "includes", "linux", "x64", 18, sha);
-        assertEquals(shared.toFile(), ClangResources.resolveIncludes(clangCacheRoot.toFile(), asset,
+        var unusedArchive = tempFolder.resolve("unused.tar.xz");
+        var asset = new ClangDumperManifestAsset("includes.tar.xz", "includes", "linux", "x64", 18, sha);
+        assertEquals(shared.toFile(), installIncludes(clangCacheRoot.toFile(), asset,
                 copyingResource(unusedArchive, writes)));
         assertEquals(0, writes.get());
 
@@ -445,10 +500,10 @@ public class ClangResourcesTest {
     public void cleanupWinnerMakesSubsequentIncludesResolutionAcknowledgeTheMiss() throws Exception {
         var archive = createIncludesArchive();
         var sha = sha256(archive);
-        var asset = new ClangDumperManifestAsset("includes.zip", "includes", "linux", "x64", 18, sha);
+        var asset = new ClangDumperManifestAsset("includes.tar.xz", "includes", "linux", "x64", 18, sha);
         var shared = ClangResources.getSharedIncludesFolder(tempFolder.toFile(), sha);
         Files.createDirectories(shared.toPath().resolve("builtin"));
-        Files.writeString(shared.toPath().resolve("entrypoints.json"), "[[\"-isystem\", \"builtin\"]]");
+        Files.writeString(shared.toPath().resolve("entrypoints.json"), "[[\"-idirafter\", \"builtin\"]]");
         Files.setLastModifiedTime(shared.toPath(), FileTime.from(Instant.now().minus(Duration.ofDays(61))));
 
         CacheFiles.deleteStaleDirectories(tempFolder, shared.toPath().getParent(),
@@ -456,7 +511,7 @@ public class ClangResourcesTest {
         assertFalse(shared.exists());
 
         var writes = new AtomicInteger();
-        assertEquals(shared, ClangResources.resolveIncludes(tempFolder.toFile(), asset,
+        assertEquals(shared, installIncludes(tempFolder.toFile(), asset,
                 copyingResource(archive, writes)));
         assertEquals(1, writes.get());
     }
@@ -696,19 +751,41 @@ public class ClangResourcesTest {
     }
 
     private Path createIncludesArchive() throws IOException {
-        var archive = tempFolder.resolve("includes.zip");
-        try (var zip = new ZipOutputStream(Files.newOutputStream(archive))) {
-            zip.putNextEntry(new ZipEntry("builtin/"));
-            zip.closeEntry();
-            zip.putNextEntry(new ZipEntry("entrypoints.json"));
-            zip.write("[[\"-isystem\", \"builtin\"]]".getBytes(StandardCharsets.UTF_8));
-            zip.closeEntry();
-            zip.putNextEntry(new ZipEntry("builtin/header.h"));
-            zip.write("header\n".getBytes(StandardCharsets.UTF_8));
-            zip.closeEntry();
-        }
+        var archive = tempFolder.resolve("includes.tar.xz");
+        writeTarXz(archive, tar -> {
+            putFile(tar, "entrypoints.json", 0644, "[[\"-idirafter\", \"builtin\"]]");
+            putFile(tar, "builtin/header.h", 0644, "header\n");
+        });
 
         return archive;
+    }
+
+    private static File installIncludes(File cacheFolder, ClangDumperManifestAsset asset,
+                                        FileResourceProvider resource) {
+        return ClangResources.installArchive(cacheFolder,
+                ClangResources.getSharedIncludesFolder(cacheFolder, asset.sha256()), asset, resource,
+                ClangResources::getIncludeFlags);
+    }
+
+    @FunctionalInterface
+    private interface TarContents {
+        void write(TarArchiveOutputStream tar) throws IOException;
+    }
+
+    private static void writeTarXz(Path archive, TarContents contents) throws IOException {
+        try (var tar = new TarArchiveOutputStream(new XZCompressorOutputStream(Files.newOutputStream(archive)))) {
+            contents.write(tar);
+        }
+    }
+
+    private static void putFile(TarArchiveOutputStream tar, String name, int mode, String text) throws IOException {
+        var bytes = text.getBytes(StandardCharsets.UTF_8);
+        var entry = new TarArchiveEntry(name);
+        entry.setMode(mode);
+        entry.setSize(bytes.length);
+        tar.putArchiveEntry(entry);
+        tar.write(bytes);
+        tar.closeArchiveEntry();
     }
 
     private static String sha256(Path file) throws IOException {
