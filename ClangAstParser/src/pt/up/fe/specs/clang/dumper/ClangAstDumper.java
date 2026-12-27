@@ -218,11 +218,10 @@ public class ClangAstDumper {
 
             // arguments.add("-D__OPENCL_C_VERSION__=100");
 
-            // Enable extensions
-            arguments.add("-Dcl_khr_int64_base_atomics");
-            arguments.add("-Dcl_khr_int64_extended_atomics");
-            arguments.add("-Dcl_khr_fp16");
-            arguments.add("-Dcl_khr_fp64");
+            // Enable extensions. Defining their macros is not enough: opencl-c.h would then use types such as double,
+            // which Clang rejects on targets that do not enable the extension by default (e.g. ARM64)
+            arguments.add("-Xclang");
+            arguments.add("-cl-ext=+cl_khr_int64_base_atomics,+cl_khr_int64_extended_atomics,+cl_khr_fp16,+cl_khr_fp64");
 
         }
         // If CUDA, add corresponding flags
