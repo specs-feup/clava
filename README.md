@@ -2,7 +2,7 @@
   <img src="docs/assets/clava.png" alt="clava logo" style="width:30%;">
 </p>
 
-Clava is a C/C++/CUDA/OpenCL source-to-source compiler, applying analysis and transformations written in TypeScript/JavaScript with a focus on composability and reusability. It is currently supported on Ubuntu, Windows and MacOS.
+Clava is a C/C++/CUDA/OpenCL source-to-source compiler, applying analysis and transformations written in TypeScript/JavaScript with a focus on composability and reusability. It is currently supported on Ubuntu, Windows and macOS (Apple silicon).
 
 ## Installation
 

@@ -75,7 +75,7 @@ public class ClangAstDumper {
     private final List<File> workingFolders;
     private File lastWorkingFolder;
     private File clangExecutable;
-    private List<String> builtinIncludes;
+    private List<String> builtinIncludeFlags;
     private File systemResourceDir;
     private int systemIncludesThreshold;
     private final ClangResources clangResources;
@@ -91,18 +91,18 @@ public class ClangAstDumper {
      * @param useCustomResources
      * @param streamConsoleOutput
      * @param clangExecutable
-     * @param builtinIncludes
+     * @param builtinIncludeFlags
      * @param systemResourceDir
      * @param parserConfig
      */
     public ClangAstDumper(boolean streamConsoleOutput,
-                          File clangExecutable, List<String> builtinIncludes, File systemResourceDir,
+                          File clangExecutable, List<String> builtinIncludeFlags, File systemResourceDir,
                           CodeParser parserConfig) {
 
         this.streamConsoleOutput = streamConsoleOutput;
 
         this.clangExecutable = clangExecutable;
-        this.builtinIncludes = builtinIncludes;
+        this.builtinIncludeFlags = builtinIncludeFlags;
         this.systemResourceDir = systemResourceDir;
 
         this.workingFolders = new ArrayList<>();
@@ -288,16 +288,11 @@ public class ClangAstDumper {
             arguments.add("-nostdinc++");
         }
 
-        List<String> systemIncludes = new ArrayList<>();
-
         // Add bundled includes according to libc/cxx settings
-        systemIncludes.addAll(builtinIncludes);
-
-        // Add custom includes
-        systemIncludes.addAll(localData.get(LocalOptionsKeys.SYSTEM_INCLUDES).getStringList());
+        arguments.addAll(builtinIncludeFlags);
 
         // Add local system includes
-        for (String systemInclude : systemIncludes) {
+        for (String systemInclude : localData.get(LocalOptionsKeys.SYSTEM_INCLUDES).getStringList()) {
             arguments.add("-isystem");
             arguments.add(systemInclude);
         }

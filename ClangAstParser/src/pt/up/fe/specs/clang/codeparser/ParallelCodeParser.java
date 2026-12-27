@@ -300,7 +300,7 @@ public class ParallelCodeParser extends CodeParser {
         boolean streamConsoleOutput = !get(PARALLEL_PARSING);
 
         ClangAstDumper clangParser = new ClangAstDumper(streamConsoleOutput, clangFiles.clangExecutable(),
-                clangFiles.builtinIncludes(), clangFiles.systemResourceDir(), this)
+                clangFiles.builtinIncludeFlags(), clangFiles.systemResourceDir(), this)
                 .setSystemIncludesThreshold(get(SYSTEM_INCLUDES_THRESHOLD));
 
         counter.print(sourceFile);

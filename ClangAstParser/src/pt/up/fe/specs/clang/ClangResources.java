@@ -13,6 +13,7 @@
 
 package pt.up.fe.specs.clang;
 
+import com.google.gson.Gson;
 import pt.up.fe.specs.clang.ClangAstWebResource.ClangDumperManifest;
 import pt.up.fe.specs.clang.ClangAstWebResource.ClangDumperManifestAsset;
 import pt.up.fe.specs.clang.ClangAstWebResource.LocalBuild;
@@ -27,8 +28,9 @@ import pt.up.fe.specs.util.providers.FileResourceProvider;
 import pt.up.fe.specs.util.system.ProcessOutputAsString;
 
 import java.io.File;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
-import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -37,8 +39,10 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Pattern;
 
 public class ClangResources {
 
@@ -46,6 +50,10 @@ public class ClangResources {
     private static final String CLANG_CACHE_FOLDERNAME = "clang-dumper";
     private static final String RELEASES_FOLDERNAME = "releases";
     private static final String INCLUDES_FOLDERNAME = "includes";
+    private static final String ENTRYPOINTS_FILENAME = "entrypoints.json";
+    private static final Set<String> INCLUDE_FLAGS = Set.of("-isystem", "-iframework");
+    // Excludes shell metacharacters, since processes are launched through 'cmd /c' on Windows
+    private static final Pattern INCLUDE_DIRECTORY = Pattern.compile("[A-Za-z0-9_+./-]+");
     private static final Duration STALE_CACHE_MAX_AGE = Duration.ofDays(60);
 
     private static final Map<String, Boolean> HAS_LIBC = new ConcurrentHashMap<>();
@@ -106,7 +114,7 @@ public class ClangResources {
         touchUse(resourceFolder, includes.extractedFolder());
         updateLastUsedAndCleanupStaleVersions(resourceFolder, includes.extractedFolder());
 
-        var newFiles = new CachedClangFiles(new ClangFiles(clangExecutable, includes.folders(), systemResourceDir,
+        var newFiles = new CachedClangFiles(new ClangFiles(clangExecutable, includes.flags(), systemResourceDir,
                 libcMode),
                 includes.extractedFolder());
         var existingFiles = CLANG_FILES_CACHE.putIfAbsent(key, newFiles);
@@ -339,10 +347,10 @@ public class ClangResources {
         }
 
         var extractedFolder = prepareIncludesFolder(manifest);
-        var includeFolders = getIncludeFolders(extractedFolder);
-        SpecsLogs.debug(() -> "Includes folders: " + includeFolders);
+        var includeFlags = getIncludeFlags(extractedFolder);
+        SpecsLogs.debug(() -> "Include flags: " + includeFlags);
 
-        return new PreparedIncludes(includeFolders.stream().map(File::getAbsolutePath).toList(), extractedFolder);
+        return new PreparedIncludes(includeFlags, extractedFolder);
     }
 
     private File prepareSystemClangResourceDir(ClangDumperManifest manifest) {
@@ -442,7 +450,7 @@ public class ClangResources {
                 CacheFiles.delete(downloadFolder);
             }
 
-            getIncludeFolders(stagingFolder.path().toFile());
+            getIncludeFlags(stagingFolder.path().toFile());
             existingFolder = useExistingIncludes(cacheFolder, extractedFolder, includesAsset.sha256());
             if (existingFolder != null) {
                 return existingFolder;
@@ -490,32 +498,57 @@ public class ClangResources {
                 + "'; delete this directory manually to regenerate");
     }
 
-    static List<File> getIncludeFolders(File extractedFolder) {
+    /**
+     * Reads the ordered Clang flags of an extracted includes archive.
+     *
+     * <p>
+     * The contents of 'entrypoints.json' become arguments of the dumper, so they are not trusted. Each entry must be
+     * an allowed include flag and an existing directory inside the archive, with a name that is safe in a shell. The
+     * directory is passed as a resolved absolute path, so it cannot be read as another option.
+     *
+     * @return alternating flags and absolute directories, in the order Clang must search them
+     */
+    static List<String> getIncludeFlags(File extractedFolder) {
         if (!extractedFolder.isDirectory()) {
             throw new RuntimeException("Could not find extracted clang-dumper includes folder '" + extractedFolder + "'");
         }
 
-        var entrypointsFile = new File(extractedFolder, "entrypoints.txt");
+        var entrypointsFile = new File(extractedFolder, ENTRYPOINTS_FILENAME);
         if (!entrypointsFile.isFile()) {
             throw new RuntimeException("Could not find include archive entrypoints file '" + entrypointsFile + "'");
         }
 
-        Path root = extractedFolder.toPath().toAbsolutePath().normalize();
-        var includeFolders = new ArrayList<File>();
-        var entrypoints = SpecsIo.read(entrypointsFile).lines()
-                .map(String::trim)
-                .filter(value -> !value.isEmpty())
-                .toList();
-        for (String line : entrypoints) {
-            Path includeFolder = root.resolve(line).normalize();
-            if (!includeFolder.startsWith(root) || !Files.isDirectory(includeFolder)) {
-                throw new RuntimeException("Include archive entrypoint is not a usable directory: '" + line + "'");
-            }
-
-            includeFolders.add(includeFolder.toFile());
+        var entrypoints = new Gson().fromJson(SpecsIo.read(entrypointsFile), String[][].class);
+        if (entrypoints == null) {
+            throw new RuntimeException("Include archive entrypoints file is empty: '" + entrypointsFile + "'");
         }
 
-        return includeFolders;
+        var includeFlags = new ArrayList<String>();
+        try {
+            var root = extractedFolder.toPath().toRealPath();
+            for (var entrypoint : entrypoints) {
+                if (entrypoint == null || entrypoint.length != 2 || entrypoint[1] == null
+                        || !INCLUDE_FLAGS.contains(entrypoint[0])
+                        || !INCLUDE_DIRECTORY.matcher(entrypoint[1]).matches()) {
+                    throw new RuntimeException("Invalid include archive entrypoint: " + Arrays.toString(entrypoint));
+                }
+
+                // Resolves symbolic links, so that a link cannot lead outside the archive
+                var includeFolder = root.resolve(entrypoint[1]).toRealPath();
+                if (!includeFolder.startsWith(root) || !Files.isDirectory(includeFolder)) {
+                    throw new RuntimeException("Include archive entrypoint is not a usable directory: '"
+                            + entrypoint[1] + "'");
+                }
+
+                includeFlags.add(entrypoint[0]);
+                includeFlags.add(includeFolder.toString());
+            }
+        } catch (IOException e) {
+            throw new UncheckedIOException("Could not resolve include archive entrypoints of '" + extractedFolder + "'",
+                    e);
+        }
+
+        return includeFlags;
     }
 
     private ClangDumperManifestAsset getCurrentAsset(ClangDumperManifest manifest, String kind) {
@@ -526,7 +559,7 @@ public class ClangResources {
 
     static boolean isIncludesCacheValid(File includesFolder) {
         try {
-            getIncludeFolders(includesFolder);
+            getIncludeFlags(includesFolder);
             return true;
         } catch (RuntimeException e) {
             SpecsLogs.info("Cached clang-dumper includes are invalid: " + includesFolder);
@@ -591,7 +624,7 @@ public class ClangResources {
         throw new RuntimeException("Unsupported architecture for clang-dumper: " + osArch);
     }
 
-    private record PreparedIncludes(List<String> folders, File extractedFolder) {
+    private record PreparedIncludes(List<String> flags, File extractedFolder) {
     }
 
     private record CachedClangFiles(ClangFiles files, File includesFolder) {

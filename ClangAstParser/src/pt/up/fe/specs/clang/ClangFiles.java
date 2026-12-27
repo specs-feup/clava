@@ -17,7 +17,7 @@ import java.io.File;
 import java.util.List;
 import java.util.Objects;
 
-public record ClangFiles(File clangExecutable, List<String> builtinIncludes, File systemResourceDir,
+public record ClangFiles(File clangExecutable, List<String> builtinIncludeFlags, File systemResourceDir,
                          LibcMode libcMode) {
 
     public ClangFiles {

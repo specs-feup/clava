@@ -15,6 +15,8 @@ package pt.up.fe.specs.clang;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import pt.up.fe.specs.clang.ClangAstWebResource.ClangDumperManifest;
 import pt.up.fe.specs.clang.ClangAstWebResource.ClangDumperManifestAsset;
 import pt.up.fe.specs.clang.ClangAstWebResource.LocalBuild;
@@ -126,7 +128,7 @@ public class ClangResourcesTest {
         assertFalse(ClangResources.isIncludesCacheValid(includesFolder.toFile()));
 
         Files.createDirectories(includesFolder.resolve("builtin"));
-        Files.writeString(includesFolder.resolve("entrypoints.txt"), "builtin\n");
+        Files.writeString(includesFolder.resolve("entrypoints.json"), "[[\"-isystem\", \"builtin\"]]");
         Files.writeString(includesFolder.resolve("builtin/header.h"), "original");
         Files.writeString(includesFolder.resolve("unexpected.txt"), "extra");
 
@@ -134,19 +136,62 @@ public class ClangResourcesTest {
 
         Files.writeString(includesFolder.resolve("builtin/header.h"), "modified");
         assertTrue(ClangResources.isIncludesCacheValid(includesFolder.toFile()));
-        Files.writeString(includesFolder.resolve("entrypoints.txt"), "missing\n");
+        Files.writeString(includesFolder.resolve("entrypoints.json"), "[[\"-isystem\", \"missing\"]]");
         assertFalse(ClangResources.isIncludesCacheValid(includesFolder.toFile()));
     }
 
     @Test
-    public void entrypointsPreserveDeclaredIncludeOrder() throws IOException {
+    public void entrypointsPreserveDeclaredFlagsAndOrder() throws IOException {
         var includesFolder = Files.createDirectories(tempFolder.resolve("includes"));
-        var first = Files.createDirectories(includesFolder.resolve("first"));
-        var second = Files.createDirectories(includesFolder.resolve("second"));
-        Files.writeString(includesFolder.resolve("entrypoints.txt"), "second\nfirst\n");
+        var first = Files.createDirectories(includesFolder.resolve("first")).toRealPath();
+        var second = Files.createDirectories(includesFolder.resolve("second")).toRealPath();
+        Files.writeString(includesFolder.resolve("entrypoints.json"),
+                "[[\"-iframework\", \"second\"], [\"-isystem\", \"first\"]]");
 
-        assertEquals(List.of(second.toFile(), first.toFile()),
-                ClangResources.getIncludeFolders(includesFolder.toFile()));
+        assertEquals(List.of("-iframework", second.toString(), "-isystem", first.toString()),
+                ClangResources.getIncludeFlags(includesFolder.toFile()));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "",
+            "{}",
+            "[null]",
+            "[[]]",
+            "[[\"-isystem\"]]",
+            "[[\"-isystem\", null]]",
+            "[[null, \"builtin\"]]",
+            "[[\"-isystem\", \"builtin\", \"-fplugin=evil.so\"]]",
+            "[[\"-fplugin=evil.so\", \"builtin\"]]",
+            "[[\"-isystem \", \"builtin\"]]",
+            "[[\"-include\", \"builtin\"]]",
+            "[[\"-isystem\", \"-fplugin=evil.so\"]]",
+            "[[\"-isystem\", \"builtin&calc\"]]",
+            "[[\"-isystem\", \"builtin/header.h\"]]",
+            "[[\"-isystem\", \"../outside\"]]",
+            "[[\"-isystem\", \"/\"]]"
+    })
+    public void unsafeEntrypointsAreRejected(String entrypoints) throws IOException {
+        var includesFolder = tempFolder.resolve("includes");
+        Files.createDirectories(includesFolder.resolve("builtin"));
+        Files.createDirectories(includesFolder.resolve("builtin&calc"));
+        Files.createDirectories(tempFolder.resolve("outside"));
+        Files.writeString(includesFolder.resolve("builtin/header.h"), "");
+        Files.writeString(includesFolder.resolve("entrypoints.json"), entrypoints);
+
+        assertThrows(RuntimeException.class, () -> ClangResources.getIncludeFlags(includesFolder.toFile()));
+    }
+
+    @Test
+    public void entrypointsCannotFollowLinksOutsideTheArchive() throws IOException {
+        assumeTrue(!SupportedPlatform.getCurrentPlatform().isWindows(), "Creating links needs privileges on Windows");
+
+        var includesFolder = Files.createDirectories(tempFolder.resolve("includes"));
+        var outside = Files.createDirectories(tempFolder.resolve("outside"));
+        Files.createSymbolicLink(includesFolder.resolve("link"), outside);
+        Files.writeString(includesFolder.resolve("entrypoints.json"), "[[\"-isystem\", \"link\"]]");
+
+        assertThrows(RuntimeException.class, () -> ClangResources.getIncludeFlags(includesFolder.toFile()));
     }
 
     @Test
@@ -187,7 +232,7 @@ public class ClangResourcesTest {
         var sha = "a".repeat(64);
         var invalidFolder = ClangResources.getSharedIncludesFolder(tempFolder.toFile(), sha);
         Files.createDirectories(invalidFolder.toPath());
-        Files.writeString(invalidFolder.toPath().resolve("entrypoints.txt"), "missing\n");
+        Files.writeString(invalidFolder.toPath().resolve("entrypoints.json"), "[[\"-isystem\", \"missing\"]]");
         var writes = new AtomicInteger();
         var unusedArchive = tempFolder.resolve("unused.zip");
 
@@ -200,7 +245,7 @@ public class ClangResourcesTest {
         assertTrue(error.getMessage().contains(sha));
         assertTrue(error.getMessage().contains("delete this directory manually to regenerate"));
         assertTrue(invalidFolder.isDirectory());
-        assertEquals("missing\n", Files.readString(invalidFolder.toPath().resolve("entrypoints.txt")));
+        assertEquals("[[\"-isystem\", \"missing\"]]", Files.readString(invalidFolder.toPath().resolve("entrypoints.json")));
         assertEquals(0, writes.get());
     }
 
@@ -321,7 +366,7 @@ public class ClangResourcesTest {
         var staleIncludes = Files.createDirectories(
                 ClangResources.getSharedIncludesFolder(clangCacheRoot.toFile(), "c".repeat(64)).toPath()
                         .resolve("builtin"));
-        Files.writeString(staleIncludes.getParent().resolve("entrypoints.txt"), "builtin\n");
+        Files.writeString(staleIncludes.getParent().resolve("entrypoints.json"), "[[\"-isystem\", \"builtin\"]]");
         var old = FileTime.from(Instant.now().minus(Duration.ofDays(61)));
         Files.setLastModifiedTime(staleRelease, old);
         Files.setLastModifiedTime(staleIncludes.getParent(), old);
@@ -342,7 +387,7 @@ public class ClangResourcesTest {
         var shared = Files.createDirectories(
                 ClangResources.getSharedIncludesFolder(clangCacheRoot.toFile(), sha).toPath());
         Files.createDirectories(shared.resolve("builtin"));
-        Files.writeString(shared.resolve("entrypoints.txt"), "builtin\n");
+        Files.writeString(shared.resolve("entrypoints.json"), "[[\"-isystem\", \"builtin\"]]");
         Files.setLastModifiedTime(shared, FileTime.from(Instant.now().minus(Duration.ofDays(61))));
         var writes = new AtomicInteger();
         var unusedArchive = tempFolder.resolve("unused.zip");
@@ -403,7 +448,7 @@ public class ClangResourcesTest {
         var asset = new ClangDumperManifestAsset("includes.zip", "includes", "linux", "x64", 18, sha);
         var shared = ClangResources.getSharedIncludesFolder(tempFolder.toFile(), sha);
         Files.createDirectories(shared.toPath().resolve("builtin"));
-        Files.writeString(shared.toPath().resolve("entrypoints.txt"), "builtin\n");
+        Files.writeString(shared.toPath().resolve("entrypoints.json"), "[[\"-isystem\", \"builtin\"]]");
         Files.setLastModifiedTime(shared.toPath(), FileTime.from(Instant.now().minus(Duration.ofDays(61))));
 
         CacheFiles.deleteStaleDirectories(tempFolder, shared.toPath().getParent(),
@@ -508,12 +553,12 @@ public class ClangResourcesTest {
             assertEquals(firstFiles, secondFiles);
             assertEquals(firstFiles.clangExecutable().getAbsoluteFile(), thirdFiles.clangExecutable().getAbsoluteFile());
             assertTrue(firstFiles.clangExecutable().isFile());
-            assertTrue(firstFiles.builtinIncludes().isEmpty());
-            assertTrue(secondFiles.builtinIncludes().isEmpty());
-            assertFalse(thirdFiles.builtinIncludes().isEmpty());
+            assertTrue(firstFiles.builtinIncludeFlags().isEmpty());
+            assertTrue(secondFiles.builtinIncludeFlags().isEmpty());
+            assertFalse(thirdFiles.builtinIncludeFlags().isEmpty());
 
-            var shared = new File(thirdFiles.builtinIncludes().get(0)).toPath();
-            while (!Files.isRegularFile(shared.resolve("entrypoints.txt"))) {
+            var shared = new File(thirdFiles.builtinIncludeFlags().get(1)).toPath();
+            while (!Files.isRegularFile(shared.resolve("entrypoints.json"))) {
                 shared = shared.getParent();
             }
             Files.setLastModifiedTime(shared, FileTime.from(Instant.now().minus(Duration.ofDays(61))));
@@ -534,7 +579,7 @@ public class ClangResourcesTest {
 
         assertEquals(LibcMode.SYSTEM, autoFiles.libcMode());
         assertEquals(LibcMode.SYSTEM, systemFiles.libcMode());
-        assertTrue(autoFiles.builtinIncludes().isEmpty());
+        assertTrue(autoFiles.builtinIncludeFlags().isEmpty());
         assertEquals(systemFiles.systemResourceDir(), autoFiles.systemResourceDir());
         assertNotNull(autoFiles.systemResourceDir());
         assertTrue(autoFiles.systemResourceDir().isDirectory());
@@ -655,8 +700,8 @@ public class ClangResourcesTest {
         try (var zip = new ZipOutputStream(Files.newOutputStream(archive))) {
             zip.putNextEntry(new ZipEntry("builtin/"));
             zip.closeEntry();
-            zip.putNextEntry(new ZipEntry("entrypoints.txt"));
-            zip.write("builtin\n".getBytes(StandardCharsets.UTF_8));
+            zip.putNextEntry(new ZipEntry("entrypoints.json"));
+            zip.write("[[\"-isystem\", \"builtin\"]]".getBytes(StandardCharsets.UTF_8));
             zip.closeEntry();
             zip.putNextEntry(new ZipEntry("builtin/header.h"));
             zip.write("header\n".getBytes(StandardCharsets.UTF_8));
