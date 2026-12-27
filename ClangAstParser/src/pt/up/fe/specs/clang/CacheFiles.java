@@ -16,7 +16,7 @@ package pt.up.fe.specs.clang;
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry;
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream;
 import org.apache.commons.compress.archivers.tar.TarConstants;
-import org.apache.commons.compress.compressors.xz.XZCompressorInputStream;
+import org.apache.commons.compress.compressors.zstandard.ZstdCompressorInputStream;
 import pt.up.fe.specs.util.SpecsIo;
 import pt.up.fe.specs.util.providers.FileResourceProvider;
 
@@ -218,13 +218,13 @@ final class CacheFiles {
     }
 
     /**
-     * Unpacks a .tar.xz archive, keeping executable permissions. Rejects links, special files and entries that would
+     * Unpacks a .tar.zst archive, keeping executable permissions. Rejects links, special files and entries that would
      * land outside the destination.
      */
-    static void extractTarXz(File archive, Path destination) throws IOException {
+    static void extractTarZst(File archive, Path destination) throws IOException {
         var root = destination.toAbsolutePath().normalize();
         try (var input = new BufferedInputStream(Files.newInputStream(archive.toPath()));
-                var tar = new TarArchiveInputStream(new XZCompressorInputStream(input))) {
+                var tar = new TarArchiveInputStream(new ZstdCompressorInputStream(input))) {
             TarArchiveEntry entry;
             while ((entry = tar.getNextEntry()) != null) {
                 var target = entry.resolveIn(root);

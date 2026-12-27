@@ -417,7 +417,7 @@ public class ClangResources {
                             + "' does not match expected SHA-256 '" + asset.sha256() + "'");
                 }
 
-                CacheFiles.extractTarXz(archive, stagingFolder.path());
+                CacheFiles.extractTarZst(archive, stagingFolder.path());
             } catch (IOException e) {
                 throw new UncheckedIOException("Could not unpack clang-dumper asset '" + asset.filename() + "'", e);
             } finally {
