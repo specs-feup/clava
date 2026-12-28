@@ -117,7 +117,7 @@ public class CxxWeaverOptions {
                 "Libc/Libcxx mode (one of: " + Arrays.toString(LibcMode.values()) + ")");
 
         addBooleanOption(ParallelCodeParser.CONTINUE_ON_PARSING_ERRORS, "ipe", "ignore-parsing-errors",
-                "Ignores parsing errors in C/C++ source code");
+                "Ignores parsing errors in C/C++ source code, and skips files that could not be parsed");
 
         addBooleanOption(CxxWeaverOption.COPY_FILES_IN_SOURCES, "cfs", "copy-files-in-sources",
                 "Copies all files found in sources");

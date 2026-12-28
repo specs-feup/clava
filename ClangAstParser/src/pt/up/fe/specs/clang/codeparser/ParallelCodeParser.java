@@ -68,7 +68,7 @@ public class ParallelCodeParser extends CodeParser {
             .setLabel("System Includes parsing threshold (1+ - one or more levels of system includes, 0 all levels)");
 
     public static final DataKey<Boolean> CONTINUE_ON_PARSING_ERRORS = KeyFactory.bool("continueOnParsingErrors")
-            .setLabel("Ignores parsing errors in C/C++ source code");
+            .setLabel("Ignores parsing errors in C/C++ source code, and skips files that could not be parsed");
 
     public static final DataKey<Boolean> SYNTAX_ONLY = KeyFactory.bool("syntaxOnly")
             .setLabel("Runs the compiler/dumper pipeline only to validate syntax, without decoding the AST");
@@ -141,14 +141,21 @@ public class ParallelCodeParser extends CodeParser {
         // Collect parsing results
         List<ClangAstData> clangParserResults = new ArrayList<>();
         List<File> ignoredFiles = new ArrayList<>();
+        RuntimeException failure = null;
         for (int i = 0; i < sources.size(); i++) {
             var future = futureTUnits.get(i);
             try {
                 var parserData = SpecsSystem.get(future);
                 clangParserResults.add(parserData);
             } catch (Exception e) {
-                if (syntaxOnly) {
-                    throw new RuntimeException("Error while validating syntax of file '" + sources.get(i) + "'", e);
+                if (syntaxOnly || !get(CONTINUE_ON_PARSING_ERRORS)) {
+                    var fileFailure = new RuntimeException("Could not parse file '" + sources.get(i) + "'", e);
+                    if (failure == null) {
+                        failure = fileFailure;
+                    } else {
+                        failure.addSuppressed(fileFailure);
+                    }
+                    continue;
                 }
 
                 SpecsLogs.warn("Could not parse file '" + sources.get(i) + "', will be ignored", e);
@@ -156,6 +163,11 @@ public class ParallelCodeParser extends CodeParser {
                 continue;
             }
 
+        }
+
+        // Only throw after all files have finished, so that no dumper is left running in the background
+        if (failure != null) {
+            throw failure;
         }
 
         // No AST was decoded, just report syntax validation errors
