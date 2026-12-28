@@ -1025,6 +1025,9 @@ public class CxxWeaver extends ACxxWeaver {
         // Return correct TranslationUnit
         for (TranslationUnit tu : rebuiltApp.getTranslationUnits()) {
             if (SpecsIo.getCanonicalFile(destinationFile).equals(SpecsIo.getCanonicalFile(tu.getFile()))) {
+                // The rebuilt file is in a temporary folder, keep its original place in the source tree
+                tu.setRelativePath(tUnit.getRelativeFolderpath().orElse(null));
+                tu.copyValue(TranslationUnit.SOURCE_FOLDERNAME, tUnit);
                 return tu;
             }
         }
