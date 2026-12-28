@@ -15,13 +15,14 @@ package pt.up.fe.specs.clava.ast.attr.enums;
 
 import java.util.Arrays;
 import java.util.HashSet;
+import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 import pt.up.fe.specs.util.SpecsStrings;
 import pt.up.fe.specs.util.enums.EnumHelperWithValue;
 import pt.up.fe.specs.util.lazy.Lazy;
 import pt.up.fe.specs.util.providers.StringProvider;
-import pt.up.fe.specs.util.utilities.CachedItems;
 
 public enum AttributeKind implements StringProvider {
     AddressSpace,
@@ -450,8 +451,8 @@ public enum AttributeKind implements StringProvider {
             Arrays.asList(OpenCLKernel, CUDAGlobal, CUDAConstant, CUDAShared));
     private static final Set<AttributeKind> IS_LOWERCASE = new HashSet<>(Arrays.asList(NonNull));
 
-    private static final CachedItems<AttributeKind, String> ATTRIBUTE_NAMES = new CachedItems<>(
-            AttributeKind::toAttributeName);
+    private static final Map<AttributeKind, String> ATTRIBUTE_NAMES = Arrays.stream(values())
+            .collect(Collectors.toUnmodifiableMap(kind -> kind, AttributeKind::toAttributeName));
 
     @Override
     public String getString() {

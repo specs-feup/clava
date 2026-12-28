@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -15,6 +15,15 @@ import { withWeaverSession } from "@specs-feup/lara/vitest/weaverTestHelpers.ts"
 import { FunctionJp } from "./Joinpoints.ts";
 import ClavaJavaTypes from "./clava/ClavaJavaTypes.ts";
 
+/** Runs Node without blocking the other tests of this worker. */
+function runNode(args: string[]): Promise<{ failed: boolean; stderr: string }> {
+  return new Promise((resolve) => {
+    execFile(process.execPath, args, { timeout: 20_000 }, (error, _stdout, stderr) => {
+      resolve({ failed: error !== null, stderr });
+    });
+  });
+}
+
 describe("parallel Clava instances", () => {
   it("keeps each static API call attached to its own WeaverEngine", async () => {
     class SessionFunctionJp extends FunctionJp {}
@@ -30,7 +39,7 @@ describe("parallel Clava instances", () => {
           ClavaJavaTypes.CxxWeaverOption.DISABLE_CODE_GENERATION,
           true,
         );
-        context.runSources([filename], [`int ${functionName}() { return 0; }`]);
+        await context.runSources([filename], [`int ${functionName}() { return 0; }`]);
         expect(context.javaWeaver.rebuildAst(false)).toBe(true);
 
         const id = IdGenerator.next("parallel");
@@ -77,7 +86,7 @@ describe("parallel Clava instances", () => {
   it("rejects a shared output folder across JVMs and allows it after shutdown", async () => {
     const context = await Weaver.createContext();
     const outputRoot = fs.mkdtempSync(path.join(os.tmpdir(), "clava-output-lock-"));
-    const probe = () => spawnSync(process.execPath, [
+    const probe = () => runNode([
       "--input-type=module", "--eval", `
         import { createWeaverContext } from "@specs-feup/lara/code/WeaverContext.ts";
         import JavaTypes from "@specs-feup/lara/api/lara/util/JavaTypes.ts";
@@ -89,32 +98,30 @@ describe("parallel Clava instances", () => {
         context.datastore.set(ClavaJavaTypes.CxxWeaverOption.DISABLE_WEAVING, true);
         context.datastore.set(ClavaJavaTypes.CxxWeaverOption.DISABLE_CODE_GENERATION, true);
         try {
-          context.start();
+          await context.start();
         } finally {
-          context.shutdown();
+          await context.shutdown();
         }
         process.exit(0);
       `, outputRoot,
-    ], { encoding: "utf8", timeout: 20_000 });
+    ]);
 
     try {
       context.datastore.set(JavaTypes.LaraiKeys.OUTPUT_FOLDER, new JavaTypes.File(outputRoot));
       context.datastore.set(ClavaJavaTypes.CxxWeaverOption.DISABLE_WEAVING, true);
       context.datastore.set(ClavaJavaTypes.CxxWeaverOption.DISABLE_CODE_GENERATION, true);
-      context.start();
+      await context.start();
 
-      const blocked = probe();
-      expect(blocked.error).toBeUndefined();
-      expect(blocked.status).not.toBe(0);
+      const blocked = await probe();
+      expect(blocked.failed).toBe(true);
       expect(blocked.stderr).toContain("already owned by another active CxxWeaver");
 
-      context.shutdown();
-      const released = probe();
-      expect(released.error).toBeUndefined();
-      expect(released.status, released.stderr).toBe(0);
+      await context.shutdown();
+      const released = await probe();
+      expect(released.failed, released.stderr).toBe(false);
     } finally {
       try {
-        context.shutdown();
+        await context.shutdown();
       } finally {
         fs.rmSync(outputRoot, { recursive: true, force: true });
       }
@@ -141,51 +148,34 @@ describe("parallel Clava instances", () => {
 
     try {
       configure(first);
-      first.run(() => {
-        first.runSources(["shared-output-a.cpp"], ["int shared_a() { return 0; }"]);
-      });
+      await first.runSources(["shared-output-a.cpp"], ["int shared_a() { return 0; }"]);
 
       configure(second);
       second.datastore.set(
         ClavaJavaTypes.CxxWeaverOption.DISABLE_CLAVA_INFO,
         false,
       );
-      expect(() =>
-        second.run(() => {
-          second.runSources(
-            ["policy-conflict.cpp"],
-            ["int policy_conflict() { return 0; }"]
-          );
-        }),
-      ).toThrow("same DISABLE_CLAVA_INFO policy");
+      await expect(
+        second.runSources(["policy-conflict.cpp"], ["int policy_conflict() { return 0; }"]),
+      ).rejects.toThrow("same DISABLE_CLAVA_INFO policy");
 
       second.datastore.set(
         ClavaJavaTypes.CxxWeaverOption.DISABLE_CLAVA_INFO,
         true,
       );
-      expect(() =>
-        second.run(() => {
-          second.runSources(
-            ["shared-output-b.cpp"],
-            ["int shared_b() { return 0; }"]
-          );
-        }),
-      ).toThrow("already owned by another active CxxWeaver");
+      await expect(
+        second.runSources(["shared-output-b.cpp"], ["int shared_b() { return 0; }"]),
+      ).rejects.toThrow("already owned by another active CxxWeaver");
 
-      first.shutdown();
+      await first.shutdown();
 
-      second.run(() => {
-        second.runSources(
-          ["shared-output-b.cpp"],
-          ["int shared_b() { return 0; }"]
-        );
-      });
+      await second.runSources(["shared-output-b.cpp"], ["int shared_b() { return 0; }"]);
     } finally {
       try {
-        first.shutdown();
+        await first.shutdown();
       } finally {
         try {
-          second.shutdown();
+          await second.shutdown();
         } finally {
           fs.rmSync(outputRoot, { recursive: true, force: true });
         }
