@@ -1144,16 +1144,20 @@ public class CxxWeaver extends ACxxWeaver {
         return rebuiltApp.get(App.IGNORED_FILES).size() == 0;
     }
 
-    /** Creates a new folder and retires the oldest after two rebuilds. */
+    /** Creates a new folder and deletes the others, except the previous one and the one with the current sources. */
     private File nextRebuildWeavingFolder() {
         File tempFolder = SpecsIo.createTempDirectory(TEMP_WEAVING_FOLDER);
         rebuildWeavingFolders.add(tempFolder);
 
-        if (rebuildWeavingFolders.size() > 2) {
-            File oldestFolder = rebuildWeavingFolders.get(0);
-            deleteRebuildWeavingFolder(oldestFolder);
-            rebuildWeavingFolders.remove(0);
-        }
+        // A failed rebuild or a file rebuild does not change the current sources, which can be in an older folder
+        int numOlderFolders = Math.max(0, rebuildWeavingFolders.size() - 2);
+        List<File> retiredFolders = rebuildWeavingFolders.subList(0, numOlderFolders).stream()
+                .filter(folder -> getSources().stream()
+                        .noneMatch(source -> source.toPath().startsWith(folder.toPath())))
+                .toList();
+
+        retiredFolders.forEach(this::deleteRebuildWeavingFolder);
+        rebuildWeavingFolders.removeAll(retiredFolders);
         return tempFolder;
     }
 
