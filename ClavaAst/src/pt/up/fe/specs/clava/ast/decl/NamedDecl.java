@@ -76,6 +76,11 @@ public abstract class NamedDecl extends Decl {
 
     /// DATAKEYS END
 
+    /**
+     * How Clang prints an anonymous namespace in a qualified name. It is not valid C++, code must omit it.
+     */
+    public static final String ANONYMOUS_NAMESPACE = "(anonymous namespace)";
+
     public NamedDecl(DataStore data, Collection<? extends ClavaNode> children) {
         super(data, children);
     }
@@ -121,7 +126,8 @@ public abstract class NamedDecl extends Decl {
      * The qualified prefix that should be used for this record in the scope it currently is.
      * 
      * <p>
-     * For instance, if Decl has the qualified prefix a::b, and is inside the namespace a, returns b.
+     * For instance, if Decl has the qualified prefix a::b, and is inside the namespace a, returns b. Anonymous
+     * namespaces are omitted, since they cannot be named in code.
      */
     public Optional<String> getCurrentQualifiedPrefix() {
 
@@ -134,9 +140,12 @@ public abstract class NamedDecl extends Decl {
 
         // Split namespace
         List<String> namespaceElements = new ArrayList<>(Arrays.asList(namespace.split("::")));
+        namespaceElements.removeIf(ANONYMOUS_NAMESPACE::equals);
 
         // Get namespace chain for this node
-        List<ClavaNode> ancestors = this.getAncestors(Arrays.asList(NamespaceDecl.class, TagDecl.class));
+        List<ClavaNode> ancestors = this.getAncestors(Arrays.asList(NamespaceDecl.class, TagDecl.class)).stream()
+                .filter(ancestor -> !(ancestor instanceof NamespaceDecl namespaceDecl) || namespaceDecl.hasDeclName())
+                .toList();
 
         int prefixElementsToRemove = 0;
 

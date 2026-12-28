@@ -16,6 +16,7 @@ package pt.up.fe.specs.clava.ast.decl.data.nestedname;
 import org.suikasoft.jOptions.Datakey.DataKey;
 import org.suikasoft.jOptions.Datakey.KeyFactory;
 
+import pt.up.fe.specs.clava.ast.decl.NamedDecl;
 import pt.up.fe.specs.clava.ast.decl.NamespaceDecl;
 import pt.up.fe.specs.clava.ast.decl.enums.NestedNameSpecifierKind;
 
@@ -29,6 +30,7 @@ public class NamespaceSpecifier extends NestedNameSpecifier {
 
     @Override
     public String getQualifier() {
-        return get(NAMESPACE).getFullyQualifiedName() + "::";
+        // Anonymous namespaces cannot be named in code
+        return (get(NAMESPACE).getFullyQualifiedName() + "::").replace(NamedDecl.ANONYMOUS_NAMESPACE + "::", "");
     }
 }
