@@ -1083,18 +1083,20 @@ public class CxxWeaver extends ACxxWeaver {
                 .forEach(writtenFile -> rebuildBases.put(SpecsIo.getCanonicalFile(writtenFile), tempFolder));
 
         currentBases = rebuildBases;
-        if (!update) {
-            CodeParser codeParser = newCodeParser();
-            codeParser.set(ParallelCodeParser.SYNTAX_ONLY, true);
-            codeParser.parse(writtenFiles, addSourceIncludes(writtenFiles, rebuildOptions, extraOptions), context);
+        App rebuiltApp;
+        try {
+            if (!update) {
+                CodeParser codeParser = newCodeParser();
+                codeParser.set(ParallelCodeParser.SYNTAX_ONLY, true);
+                codeParser.parse(writtenFiles, addSourceIncludes(writtenFiles, rebuildOptions, extraOptions), context);
+                return true;
+            }
+
+            rebuiltApp = createApp(writtenFiles, rebuildOptions, extraOptions);
+        } finally {
+            // Restore current bases, even if parsing fails
             currentBases = previousBases;
-            return true;
         }
-
-        App rebuiltApp = createApp(writtenFiles, rebuildOptions, extraOptions);
-
-        // Restore current bases
-        currentBases = previousBases;
 
         // Creating an app automatically pushes the App in the Context
         context.popApp();
