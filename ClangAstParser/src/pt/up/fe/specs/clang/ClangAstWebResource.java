@@ -91,14 +91,7 @@ public final class ClangAstWebResource {
     }
 
     public static String getCudaReleaseTag() {
-        var releaseTag = readReleaseTag(CUDA_RELEASE_TAG_RESOURCE);
-        if (releaseTag.equals(".") || releaseTag.equals("..")
-                || releaseTag.contains("/") || releaseTag.contains("\\")) {
-            throw new RuntimeException("Release resource '" + CUDA_RELEASE_TAG_RESOURCE
-                    + "' must contain a single path component: '" + releaseTag + "'");
-        }
-
-        return releaseTag;
+        return readReleaseTag(CUDA_RELEASE_TAG_RESOURCE);
     }
 
     public static ClangDumperManifest getManifest(File resourceFolder) {
