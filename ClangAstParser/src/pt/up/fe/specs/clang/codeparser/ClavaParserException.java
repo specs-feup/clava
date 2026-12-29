@@ -55,10 +55,15 @@ public class ClavaParserException extends RuntimeException {
 
             var clangExeExec = "";
             if (clangExe.length() > 0) {
-                var output = SpecsSystem.runProcess(List.of(clangExe.getAbsolutePath(), "--version"), true, false);
-                clangExeExec = "\nDumper binary seems to have been correctly downloaded, message when executing it:'" + output.getOutput() + "'\nExit code: 0x" +
-                        Integer.toHexString(output.getReturnValue()).toUpperCase(Locale.ROOT)
-                        + "\n";
+                try {
+                    var output = SpecsSystem.runProcess(List.of(clangExe.getAbsolutePath(), "--version"), true, false);
+                    clangExeExec = "\nDumper binary seems to have been correctly downloaded, message when executing it:'" + output.getOutput() + "'\nExit code: 0x" +
+                            Integer.toHexString(output.getReturnValue()).toUpperCase(Locale.ROOT)
+                            + "\n";
+                } catch (RuntimeException e) {
+                    // Must not hide the parsing error this message describes
+                    clangExeExec = "\nCould not execute the dumper binary: " + e.getMessage() + "\n";
+                }
             }
 
             var dependencies = "";
