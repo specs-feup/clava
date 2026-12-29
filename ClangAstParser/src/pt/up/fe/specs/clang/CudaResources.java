@@ -16,13 +16,7 @@ package pt.up.fe.specs.clang;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
-import org.apache.commons.compress.archivers.ArchiveEntry;
-import org.apache.commons.compress.archivers.ArchiveInputStream;
-import org.apache.commons.compress.archivers.tar.TarArchiveEntry;
-import org.apache.commons.compress.archivers.tar.TarArchiveInputStream;
-import org.apache.commons.compress.archivers.zip.ZipArchiveEntry;
-import org.apache.commons.compress.archivers.zip.ZipArchiveInputStream;
-import org.apache.commons.compress.compressors.xz.XZCompressorInputStream;
+import pt.up.fe.specs.compress.ArchiveExtractor;
 import pt.up.fe.specs.util.SpecsIo;
 import pt.up.fe.specs.util.SpecsLogs;
 import pt.up.fe.specs.util.providers.FileResourceProvider;
@@ -30,13 +24,10 @@ import pt.up.fe.specs.util.providers.WebResourceProvider;
 
 import java.io.File;
 import java.io.IOException;
-import java.io.InputStream;
-import java.io.OutputStream;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -599,150 +590,38 @@ final class CudaResources {
         extractArchive(archive, stagingFolder, sourceRoots);
     }
 
+    /**
+     * Extracts the selected files and folders of an archive, without the single top-level folder that contains them.
+     */
     private static void extractArchive(File archive, File destination, List<String> sourceRoots) throws IOException {
-        if (archive.getName().endsWith(".zip")) {
-            try (InputStream input = Files.newInputStream(archive.toPath());
-                    var archiveInput = new ZipArchiveInputStream(input)) {
-                extractArchiveEntries(archiveInput, archive, destination, sourceRoots,
-                        entry -> entry instanceof ZipArchiveEntry zipEntry && isRegularZipEntry(zipEntry));
-            }
-            return;
-        }
+        var topLevels = new HashSet<String>();
+        var missingRoots = new HashSet<>(sourceRoots);
 
-        if (!archive.getName().endsWith(".tar.xz")) {
-            throw new RuntimeException("Unsupported NVIDIA CUDA archive format: '" + archive + "'");
-        }
-
-        try (InputStream input = Files.newInputStream(archive.toPath());
-                var xzInput = new XZCompressorInputStream(input);
-                var tarInput = new TarArchiveInputStream(xzInput)) {
-            extractArchiveEntries(tarInput, archive, destination, sourceRoots,
-                    entry -> entry instanceof TarArchiveEntry tarEntry && tarEntry.isFile());
-        }
-    }
-
-    private static void extractArchiveEntries(ArchiveInputStream<?> archiveInput, File archive, File destination,
-                                              List<String> sourceRoots, ArchiveEntryPolicy entryPolicy) throws IOException {
-        var foundRoots = new HashSet<String>();
-        String archiveRoot = null;
-        ArchiveEntry entry;
-        while ((entry = archiveInput.getNextEntry()) != null) {
-            var entryName = validateArchiveEntryName(entry.getName(), archive);
-            var topLevel = getTopLevelPath(entryName);
-
-            if (archiveRoot == null) {
-                archiveRoot = topLevel;
-            } else if (!archiveRoot.equals(topLevel)) {
-                throw new RuntimeException("NVIDIA CUDA archive contains multiple top-level folders: '"
-                        + archiveRoot + "' and '" + topLevel + "'");
+        ArchiveExtractor.extract(archive, destination.toPath(), entryName -> {
+            var separator = entryName.indexOf('/');
+            topLevels.add(separator == -1 ? entryName : entryName.substring(0, separator));
+            if (topLevels.size() > 1) {
+                throw new RuntimeException("NVIDIA CUDA archive contains multiple top-level folders: " + topLevels);
             }
 
-            var relativeName = entryName.length() == archiveRoot.length()
-                    ? ""
-                    : entryName.substring(archiveRoot.length() + 1);
-            var sourceRoot = findSourceRoot(relativeName, sourceRoots);
-            if (sourceRoot == null) {
-                continue;
+            var relativeName = entryName.substring(separator + 1);
+            for (var sourceRoot : sourceRoots) {
+                if (separator != -1 && (relativeName + "/").startsWith(sourceRoot + "/")) {
+                    missingRoots.remove(sourceRoot);
+                    return relativeName;
+                }
             }
 
-            if (!entry.isDirectory() && !entryPolicy.isRegular(entry)) {
-                throw new RuntimeException("NVIDIA CUDA archive contains a non-regular selected entry: '"
-                        + entryName + "'");
-            }
+            return null;
+        });
 
-            if (entry.isDirectory()) {
-                Files.createDirectories(destination.toPath().resolve(relativeName));
-                continue;
-            }
-
-            foundRoots.add(sourceRoot);
-            copyArchiveFile(archiveInput, destination.toPath().resolve(relativeName), entryName);
-        }
-
-        if (!foundRoots.containsAll(sourceRoots)) {
-            var missingRoots = new ArrayList<>(sourceRoots);
-            missingRoots.removeAll(foundRoots);
+        if (!missingRoots.isEmpty()) {
             throw new RuntimeException("NVIDIA CUDA archive '" + archive + "' is missing selected paths: " + missingRoots);
         }
     }
 
-    private static boolean isRegularZipEntry(ZipArchiveEntry entry) {
-        if (entry.isUnixSymlink()) {
-            return false;
-        }
-
-        var unixMode = entry.getUnixMode();
-        return unixMode == 0 || (unixMode & 0170000) == 0100000;
-    }
-
-    private static String validateArchiveEntryName(String entryName, File archive) {
-        if (entryName == null || entryName.isBlank() || entryName.startsWith("/") || entryName.contains("\\")
-                || hasWindowsDrivePrefix(entryName)) {
-            throw new RuntimeException("NVIDIA CUDA archive '" + archive + "' contains an unsafe path: '" + entryName + "'");
-        }
-
-        var normalizedName = entryName.endsWith("/") ? entryName.substring(0, entryName.length() - 1) : entryName;
-        if (normalizedName.isEmpty()) {
-            throw new RuntimeException("NVIDIA CUDA archive '" + archive + "' contains an empty path");
-        }
-
-        for (var segment : normalizedName.split("/", -1)) {
-            if (segment.isEmpty() || segment.equals(".") || segment.equals("..")) {
-                throw new RuntimeException("NVIDIA CUDA archive '" + archive + "' contains an unsafe path: '" + entryName + "'");
-            }
-        }
-
-        return normalizedName;
-    }
-
     private static boolean hasWindowsDrivePrefix(String path) {
         return path.length() >= 2 && Character.isLetter(path.charAt(0)) && path.charAt(1) == ':';
-    }
-
-    private static String getTopLevelPath(String entryName) {
-        var separator = entryName.indexOf('/');
-        return separator == -1 ? entryName : entryName.substring(0, separator);
-    }
-
-    private static String findSourceRoot(String relativeName, List<String> sourceRoots) {
-        for (var sourceRoot : sourceRoots) {
-            if (relativeName.equals(sourceRoot) || relativeName.startsWith(sourceRoot + "/")) {
-                return sourceRoot;
-            }
-        }
-
-        return null;
-    }
-
-    private static void copyArchiveFile(InputStream input, Path destination, String entryName) throws IOException {
-        Files.createDirectories(destination.getParent());
-        var temporaryFile = Files.createTempFile(destination.getParent(), ".cuda-entry-", ".tmp");
-        try {
-            try (OutputStream output = Files.newOutputStream(temporaryFile)) {
-                input.transferTo(output);
-            }
-
-            if (Files.exists(destination, LinkOption.NOFOLLOW_LINKS)) {
-                if (!Files.isRegularFile(destination, LinkOption.NOFOLLOW_LINKS)
-                        || Files.mismatch(destination, temporaryFile) != -1) {
-                    throw new RuntimeException("NVIDIA CUDA archives contain conflicting files at '" + entryName + "'");
-                }
-                return;
-            }
-
-            try {
-                Files.move(temporaryFile, destination, StandardCopyOption.ATOMIC_MOVE);
-            } catch (java.nio.file.AtomicMoveNotSupportedException e) {
-                Files.move(temporaryFile, destination);
-            } catch (java.nio.file.FileAlreadyExistsException e) {
-                if (!Files.isRegularFile(destination, LinkOption.NOFOLLOW_LINKS)
-                        || Files.mismatch(destination, temporaryFile) != -1) {
-                    throw new RuntimeException("NVIDIA CUDA archives contain conflicting files at '" + entryName + "'");
-                }
-            }
-        } finally {
-            Files.deleteIfExists(temporaryFile);
-        }
     }
 
     record NvidiaCudaManifest(String releaseDate, String releaseLabel, String releaseProduct,
@@ -795,11 +674,5 @@ final class CudaResources {
     }
 
     record CudaPlatform(String manifestName) {
-    }
-
-    @FunctionalInterface
-    private interface ArchiveEntryPolicy {
-
-        boolean isRegular(ArchiveEntry entry);
     }
 }

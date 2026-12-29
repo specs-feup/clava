@@ -21,6 +21,7 @@ import pt.up.fe.specs.clang.codeparser.CodeParser;
 import pt.up.fe.specs.clang.dumper.ClangAstDumper;
 import pt.up.fe.specs.clang.parsers.TopLevelNodesParser;
 import pt.up.fe.specs.clava.ClavaLog;
+import pt.up.fe.specs.compress.ArchiveExtractor;
 import pt.up.fe.specs.util.SpecsIo;
 import pt.up.fe.specs.util.SpecsLogs;
 import pt.up.fe.specs.util.SpecsSystem;
@@ -422,7 +423,7 @@ public class ClangResources {
                             + "' does not match expected SHA-256 '" + asset.sha256() + "'");
                 }
 
-                CacheFiles.extractTarZst(archive, stagingFolder.path());
+                ArchiveExtractor.extract(archive, stagingFolder.path());
             } catch (IOException e) {
                 throw new UncheckedIOException("Could not unpack clang-dumper asset '" + asset.filename() + "'", e);
             } finally {
