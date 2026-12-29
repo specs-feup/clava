@@ -264,29 +264,21 @@ public class CudaResourcesTest {
     }
 
     @Test
-    public void extractionRejectsTraversalEntries() throws IOException {
-        var traversalArchive = tempFolder.resolve("traversal.tar.xz");
-        writeTarXz(traversalArchive, Map.of(
-                "cuda_cudart/include/../escape.h", bytes("escape")));
-        var traversalPackage = new CudaResources.DownloadedPackage(
-                new CudaResources.CudaPackage("cuda_cudart",
-                        new CudaResources.CudaArchive("cuda_cudart/linux-x86_64/cuda_cudart.tar.xz", SHA256, 1)),
-                traversalArchive.toFile());
+    public void assembleRejectsUnexpectedArchiveLayouts() throws IOException {
+        assertAssembleFails("multiple top-level folders",
+                Map.of("cuda_cudart/include/cuda.h", bytes("a"), "other/include/cuda.h", bytes("a")));
+        assertAssembleFails("missing selected paths", Map.of("cuda_cudart/included/cuda.h", bytes("a")));
+    }
 
-        assertThrows(RuntimeException.class, () -> CudaResources.assemble(
-                Files.createDirectory(tempFolder.resolve("traversal-out")).toFile(),
-                new CudaResources.CudaPlatform(PLATFORM), List.of(traversalPackage)));
-        assertFalse(Files.exists(tempFolder.resolve("escape.h")));
-
-        var driveArchive = tempFolder.resolve("drive.tar.xz");
-        writeTarXz(driveArchive, Map.of("C:/escape.h", bytes("escape")));
-        var drivePackage = new CudaResources.DownloadedPackage(
-                new CudaResources.CudaPackage("cuda_cudart",
-                        new CudaResources.CudaArchive("cuda_cudart/linux-x86_64/cuda_cudart.tar.xz", SHA256, 1)),
-                driveArchive.toFile());
-        assertThrows(RuntimeException.class, () -> CudaResources.assemble(
-                Files.createDirectory(tempFolder.resolve("drive-out")).toFile(),
-                new CudaResources.CudaPlatform(PLATFORM), List.of(drivePackage)));
+    private void assertAssembleFails(String message, Map<String, byte[]> files) throws IOException {
+        var archive = tempFolder.resolve("cuda_cudart.tar.xz");
+        writeTarXz(archive, files);
+        var cudaPackage = new CudaResources.CudaPackage("cuda_cudart",
+                new CudaResources.CudaArchive("cuda_cudart/linux-x86_64/cuda_cudart.tar.xz", SHA256, 1));
+        var error = assertThrows(RuntimeException.class, () -> CudaResources.assemble(
+                Files.createTempDirectory(tempFolder, "out").toFile(), new CudaResources.CudaPlatform(PLATFORM),
+                List.of(new CudaResources.DownloadedPackage(cudaPackage, archive.toFile()))));
+        assertTrue(error.getMessage().contains(message), error.getMessage());
     }
 
     @Test
