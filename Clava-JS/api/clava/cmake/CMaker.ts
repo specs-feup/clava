@@ -285,22 +285,18 @@ export default class CMaker extends BenchmarkCompilationEngine {
 
     const builderFolderpath = Io.mkdir(builderFolder).getAbsolutePath();
 
-    // Execute CMake
-    let cmakeCmd = [
-      "cmake",
-      `"${cmakeFile.getParentFile().getAbsolutePath()}"`,
-    ];
+    // Execute CMake. There is no shell, arguments must not be quoted
+    const cmakeCmd = ["cmake", cmakeFile.getParentFile().getAbsolutePath()];
     if (cmakeFlags !== undefined) {
       cmakeCmd.push(cmakeFlags);
     }
 
     if (this.generator !== undefined) {
-      cmakeCmd.push(`-G`);
-      cmakeCmd.push(`"${this.generator}"`);
+      cmakeCmd.push("-G", this.generator);
     }
 
     if (this.compiler !== undefined) {
-      cmakeCmd.push(this.compiler.getCommandArgs());
+      cmakeCmd.push(...this.compiler.getCommandArgs());
     }
 
     debug(

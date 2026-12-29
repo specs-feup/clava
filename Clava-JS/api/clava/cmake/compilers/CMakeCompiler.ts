@@ -10,7 +10,10 @@ export default abstract class CMakeCompiler {
   /**
    * Generates the compiler-related arguments that are required when calling the CMake command.
    */
-  getCommandArgs() {
-    return `-DCMAKE_CXX_COMPILER=${this.getCxxCommand()} -DCMAKE_C_COMPILER=${this.getCCommand()}`;
+  getCommandArgs(): string[] {
+    return [
+      `-DCMAKE_CXX_COMPILER=${this.getCxxCommand()}`,
+      `-DCMAKE_C_COMPILER=${this.getCCommand()}`,
+    ];
   }
 }

@@ -1,12 +1,14 @@
 import JavaInterop from "@specs-feup/lara/api/lara/JavaInterop.ts";
 import IdGenerator from "@specs-feup/lara/api/lara/util/IdGenerator.js";
 import PrintOnce from "@specs-feup/lara/api/lara/util/PrintOnce.js";
+import { spawnSync } from "child_process";
 import path from "path";
 import { ClavaLegacyTester } from "../vitest/ClavaLegacyTester.ts";
 import ClavaJavaTypes from "./clava/ClavaJavaTypes.ts";
 
 const isWindows = process.platform === "win32";
 const isMacOS = process.platform === "darwin";
+const isCMakeAvailable = spawnSync("cmake", ["--version"]).status === 0;
 
 /* oxlint-disable vitest/expect-expect */
 describe("CxxTest", () => {
@@ -397,18 +399,11 @@ describe("CxxApiTest", () => {
         await newTester().test("ClavaFindJpTest.js", "clava_find_jptest.cpp");
     });
 
-    it.skip("CMaker", async () => {
-        // TODO: Figure out a way to check if CMake is available
-        const IS_CMAKE_AVAILABLE = false; // --- IGNORE ---
-
-        if (!IS_CMAKE_AVAILABLE) {
-            return;
-        }
-
+    it.skipIf(!isCMakeAvailable)("CMaker", async () => {
         await newTester()
             .set(ClavaJavaTypes.CxxWeaverOption.PARSE_INCLUDES)
             .test("CMakerTest.js", "cmaker_test.cpp", "cmaker_test.h");
-    });
+    }, 60_000); // Runs CMake and a build, slow on Windows
 
     it("MathExtra", async () => {
         await newTester().test("MathExtraTest.js", "math_extra_test.cpp");

@@ -3,13 +3,14 @@ import Platforms from "@specs-feup/lara/api/lara/Platforms.js";
 import CMaker from "@specs-feup/clava/api/clava/cmake/CMaker.js";
 
 const cmaker = new CMaker("testapp")
-  .setMinimumVersion("3.0.2")
   .addCxxFlags("-O3", "-std=c++11")
   .addLibs("stdc++")
   .addCurrentAst();
 
 if (Platforms.isWindows()) {
   cmaker.setGenerator("MinGW Makefiles").setMakeCommand("mingw32-make");
+} else {
+  cmaker.setGenerator("Unix Makefiles").setCompiler("gcc");
 }
 
 // Build
