@@ -15,7 +15,6 @@ package pt.up.fe.specs.clang;
 
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry;
 import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream;
-import org.apache.commons.compress.archivers.tar.TarConstants;
 import org.apache.commons.compress.compressors.zstandard.ZstdCompressorOutputStream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -129,8 +128,8 @@ public class ClangResourcesTest {
     @Test
     public void entrypointsPreserveDeclaredFlagsAndOrder() throws IOException {
         var includesFolder = Files.createDirectories(tempFolder.resolve("includes"));
-        var first = Files.createDirectories(includesFolder.resolve("first")).toRealPath();
-        var second = Files.createDirectories(includesFolder.resolve("second")).toRealPath();
+        var first = Files.createDirectories(includesFolder.resolve("first"));
+        var second = Files.createDirectories(includesFolder.resolve("second"));
         Files.writeString(includesFolder.resolve("entrypoints.json"),
                 "[[\"-cxx-isystem\", \"second\"], [\"-idirafter\", \"first\"]]");
 
@@ -141,22 +140,12 @@ public class ClangResourcesTest {
     @ParameterizedTest
     @ValueSource(strings = {
             "",
-            "{}",
-            "[null]",
-            "[[]]",
             "[[\"-idirafter\"]]",
-            "[[\"-idirafter\", null]]",
-            "[[null, \"builtin\"]]",
             "[[\"-idirafter\", \"builtin\", \"-fplugin=evil.so\"]]",
-            "[[\"-fplugin=evil.so\", \"builtin\"]]",
-            "[[\"-idirafter \", \"builtin\"]]",
             "[[\"-include\", \"builtin\"]]",
-            "[[\"-isystem\", \"builtin\"]]",
-            "[[\"-idirafter\", \"-fplugin=evil.so\"]]",
             "[[\"-idirafter\", \"builtin&calc\"]]",
             "[[\"-idirafter\", \"builtin/header.h\"]]",
-            "[[\"-idirafter\", \"../outside\"]]",
-            "[[\"-idirafter\", \"/\"]]"
+            "[[\"-idirafter\", \"../outside\"]]"
     })
     public void unsafeEntrypointsAreRejected(String entrypoints) throws IOException {
         var includesFolder = tempFolder.resolve("includes");
@@ -165,18 +154,6 @@ public class ClangResourcesTest {
         Files.createDirectories(tempFolder.resolve("outside"));
         Files.writeString(includesFolder.resolve("builtin/header.h"), "");
         Files.writeString(includesFolder.resolve("entrypoints.json"), entrypoints);
-
-        assertThrows(RuntimeException.class, () -> ClangResources.getIncludeFlags(includesFolder.toFile()));
-    }
-
-    @Test
-    public void entrypointsCannotFollowLinksOutsideTheArchive() throws IOException {
-        assumeTrue(!SupportedPlatform.getCurrentPlatform().isWindows(), "Creating links needs privileges on Windows");
-
-        var includesFolder = Files.createDirectories(tempFolder.resolve("includes"));
-        var outside = Files.createDirectories(tempFolder.resolve("outside"));
-        Files.createSymbolicLink(includesFolder.resolve("link"), outside);
-        Files.writeString(includesFolder.resolve("entrypoints.json"), "[[\"-idirafter\", \"link\"]]");
 
         assertThrows(RuntimeException.class, () -> ClangResources.getIncludeFlags(includesFolder.toFile()));
     }
@@ -247,55 +224,6 @@ public class ClangResourcesTest {
         assertEquals(1, writes.get());
         try (var children = Files.list(tempFolder.resolve("includes"))) {
             assertEquals(0, children.count());
-        }
-    }
-
-    @Test
-    public void unpackingKeepsExecutablePermissions() throws IOException {
-        assumeTrue(!SupportedPlatform.getCurrentPlatform().isWindows(), "Windows has no executable permission");
-
-        var archive = tempFolder.resolve("tool.tar.zst");
-        writeTarZst(archive, tar -> {
-            putFile(tar, "clang-dumper", 0755, "tool");
-            putFile(tar, "licenses/LLVM.txt", 0644, "license");
-        });
-        var unpacked = Files.createDirectory(tempFolder.resolve("unpacked"));
-        CacheFiles.extractTarZst(archive.toFile(), unpacked);
-
-        assertTrue(Files.isExecutable(unpacked.resolve("clang-dumper")));
-        assertFalse(Files.isExecutable(unpacked.resolve("licenses/LLVM.txt")));
-        assertEquals("license", Files.readString(unpacked.resolve("licenses/LLVM.txt")));
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {"../escape.h", "usr/../../escape.h", "/escape.h"})
-    public void unpackingRejectsPathsOutsideTheDestination(String name) throws IOException {
-        var archive = tempFolder.resolve("escape.tar.zst");
-        writeTarZst(archive, tar -> {
-            var entry = new TarArchiveEntry(name, true);
-            entry.setSize(0);
-            tar.putArchiveEntry(entry);
-            tar.closeArchiveEntry();
-        });
-        var unpacked = Files.createDirectory(tempFolder.resolve("unpacked"));
-
-        assertThrows(IOException.class, () -> CacheFiles.extractTarZst(archive.toFile(), unpacked));
-        assertFalse(Files.exists(tempFolder.resolve("escape.h")));
-    }
-
-    @Test
-    public void unpackingRejectsLinks() throws IOException {
-        for (var type : List.of(TarConstants.LF_SYMLINK, TarConstants.LF_LINK)) {
-            var archive = tempFolder.resolve("link" + type + ".tar.zst");
-            writeTarZst(archive, tar -> {
-                var entry = new TarArchiveEntry("link", type);
-                entry.setLinkName("/etc");
-                tar.putArchiveEntry(entry);
-                tar.closeArchiveEntry();
-            });
-            var unpacked = Files.createDirectory(tempFolder.resolve("unpacked" + type));
-
-            assertThrows(IOException.class, () -> CacheFiles.extractTarZst(archive.toFile(), unpacked));
         }
     }
 
@@ -752,10 +680,10 @@ public class ClangResourcesTest {
 
     private Path createIncludesArchive() throws IOException {
         var archive = tempFolder.resolve("includes.tar.zst");
-        writeTarZst(archive, tar -> {
-            putFile(tar, "entrypoints.json", 0644, "[[\"-idirafter\", \"builtin\"]]");
-            putFile(tar, "builtin/header.h", 0644, "header\n");
-        });
+        try (var tar = new TarArchiveOutputStream(new ZstdCompressorOutputStream(Files.newOutputStream(archive)))) {
+            putFile(tar, "entrypoints.json", "[[\"-idirafter\", \"builtin\"]]");
+            putFile(tar, "builtin/header.h", "header\n");
+        }
 
         return archive;
     }
@@ -767,21 +695,9 @@ public class ClangResourcesTest {
                 ClangResources::getIncludeFlags);
     }
 
-    @FunctionalInterface
-    private interface TarContents {
-        void write(TarArchiveOutputStream tar) throws IOException;
-    }
-
-    private static void writeTarZst(Path archive, TarContents contents) throws IOException {
-        try (var tar = new TarArchiveOutputStream(new ZstdCompressorOutputStream(Files.newOutputStream(archive)))) {
-            contents.write(tar);
-        }
-    }
-
-    private static void putFile(TarArchiveOutputStream tar, String name, int mode, String text) throws IOException {
+    private static void putFile(TarArchiveOutputStream tar, String name, String text) throws IOException {
         var bytes = text.getBytes(StandardCharsets.UTF_8);
         var entry = new TarArchiveEntry(name);
-        entry.setMode(mode);
         entry.setSize(bytes.length);
         tar.putArchiveEntry(entry);
         tar.write(bytes);

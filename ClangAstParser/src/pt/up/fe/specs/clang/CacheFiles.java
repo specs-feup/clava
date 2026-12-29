@@ -13,9 +13,8 @@
 
 package pt.up.fe.specs.clang;
 
-import org.apache.commons.compress.archivers.tar.TarArchiveEntry;
+import org.apache.commons.compress.archivers.examples.Expander;
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream;
-import org.apache.commons.compress.archivers.tar.TarConstants;
 import org.apache.commons.compress.compressors.zstandard.ZstdCompressorInputStream;
 import pt.up.fe.specs.util.SpecsIo;
 import pt.up.fe.specs.util.providers.FileResourceProvider;
@@ -218,32 +217,13 @@ final class CacheFiles {
     }
 
     /**
-     * Unpacks a .tar.zst archive, keeping executable permissions. Rejects links, special files and entries that would
-     * land outside the destination.
+     * Unpacks a .tar.zst archive. Rejects entries that would land outside the destination, does not create links and
+     * does not keep permissions.
      */
     static void extractTarZst(File archive, Path destination) throws IOException {
-        var root = destination.toAbsolutePath().normalize();
         try (var input = new BufferedInputStream(Files.newInputStream(archive.toPath()));
                 var tar = new TarArchiveInputStream(new ZstdCompressorInputStream(input))) {
-            TarArchiveEntry entry;
-            while ((entry = tar.getNextEntry()) != null) {
-                var target = entry.resolveIn(root);
-                if (entry.isDirectory()) {
-                    Files.createDirectories(target);
-                    continue;
-                }
-
-                // TarArchiveEntry.isFile() also accepts links
-                if (entry.getLinkFlag() != TarConstants.LF_NORMAL && entry.getLinkFlag() != TarConstants.LF_OLDNORM) {
-                    throw new IOException("Archive entry is not a regular file: '" + entry.getName() + "'");
-                }
-
-                Files.createDirectories(target.getParent());
-                Files.copy(tar, target);
-                if ((entry.getMode() & 0111) != 0 && !target.toFile().setExecutable(true, false)) {
-                    throw new IOException("Could not make file executable: '" + target + "'");
-                }
-            }
+            new Expander().expand(tar, destination);
         }
     }
 

@@ -219,7 +219,12 @@ public class ClangResources {
                     }
                 });
 
-        return new File(folder, filename);
+        var executable = new File(folder, filename);
+        if (!executable.canExecute() && !executable.setExecutable(true)) {
+            throw new RuntimeException("Could not make file executable: '" + executable + "'");
+        }
+
+        return executable;
     }
 
     public File getClangResourceFolder() {
@@ -473,7 +478,7 @@ public class ClangResources {
      * <p>
      * The contents of 'entrypoints.json' become arguments of the dumper, so they are not trusted. Each entry must be
      * an allowed include flag and an existing directory inside the archive, with a name that is safe in a shell. The
-     * directory is passed as a resolved absolute path, so it cannot be read as another option.
+     * directory is passed as an absolute path, so it cannot be read as another option.
      *
      * @return alternating flags and absolute directories, in the order Clang must search them
      */
@@ -492,29 +497,23 @@ public class ClangResources {
             throw new RuntimeException("Include archive entrypoints file is empty: '" + entrypointsFile + "'");
         }
 
+        var root = extractedFolder.toPath().toAbsolutePath().normalize();
         var includeFlags = new ArrayList<String>();
-        try {
-            var root = extractedFolder.toPath().toRealPath();
-            for (var entrypoint : entrypoints) {
-                if (entrypoint == null || entrypoint.length != 2 || entrypoint[1] == null
-                        || !INCLUDE_FLAGS.contains(entrypoint[0])
-                        || !INCLUDE_DIRECTORY.matcher(entrypoint[1]).matches()) {
-                    throw new RuntimeException("Invalid include archive entrypoint: " + Arrays.toString(entrypoint));
-                }
-
-                // Resolves symbolic links, so that a link cannot lead outside the archive
-                var includeFolder = root.resolve(entrypoint[1]).toRealPath();
-                if (!includeFolder.startsWith(root) || !Files.isDirectory(includeFolder)) {
-                    throw new RuntimeException("Include archive entrypoint is not a usable directory: '"
-                            + entrypoint[1] + "'");
-                }
-
-                includeFlags.add(entrypoint[0]);
-                includeFlags.add(includeFolder.toString());
+        for (var entrypoint : entrypoints) {
+            if (entrypoint == null || entrypoint.length != 2 || entrypoint[1] == null
+                    || !INCLUDE_FLAGS.contains(entrypoint[0])
+                    || !INCLUDE_DIRECTORY.matcher(entrypoint[1]).matches()) {
+                throw new RuntimeException("Invalid include archive entrypoint: " + Arrays.toString(entrypoint));
             }
-        } catch (IOException e) {
-            throw new UncheckedIOException("Could not resolve include archive entrypoints of '" + extractedFolder + "'",
-                    e);
+
+            var includeFolder = root.resolve(entrypoint[1]).normalize();
+            if (!includeFolder.startsWith(root) || !Files.isDirectory(includeFolder)) {
+                throw new RuntimeException("Include archive entrypoint is not a usable directory: '"
+                        + entrypoint[1] + "'");
+            }
+
+            includeFlags.add(entrypoint[0]);
+            includeFlags.add(includeFolder.toString());
         }
 
         return includeFlags;
