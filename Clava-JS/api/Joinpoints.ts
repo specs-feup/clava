@@ -359,6 +359,7 @@ export class Joinpoint extends LaraJoinPoint {
    * Removes the node associated to this joinpoint from the AST
    */
   detach(): Joinpoint { return wrapJoinPoint(this._javaObject.detach()); }
+  equals(jp: Joinpoint): boolean { return wrapJoinPoint(this._javaObject.equals(unwrapJoinPoint(jp))); }
   /**
    * Looks for an ancestor joinpoint name, walking back on the AST
    */
@@ -636,10 +637,6 @@ export class Program extends Joinpoint {
    * Recompiles the program currently represented by the AST, transforming literal code into AST nodes. Returns true if all files could be parsed correctly, or false otherwise
    */
   rebuild(): boolean { return wrapJoinPoint(this._javaObject.rebuild()); }
-  /**
-   * Similar to rebuild, but tries to fix compilation errors. Resulting program may not represent the originally intended functionality
-   */
-  rebuildFuzzy(): void { return wrapJoinPoint(this._javaObject.rebuildFuzzy()); }
 }
 
   /**

@@ -710,7 +710,7 @@ public class CxxJoinpoint<Self extends CxxJoinpoint<Self>> extends AJoinpoint<Se
     }
 
     @Override
-    public boolean getEqualsImpl(Self jp) {
+    public boolean getEqualsImpl(AJoinpoint<?> jp) {
         if (!(jp instanceof AJoinpoint)) {
             return false;
         }

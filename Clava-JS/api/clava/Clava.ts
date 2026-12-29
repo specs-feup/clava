@@ -24,10 +24,6 @@ export default class Clava {
     return Clava.getProgram().rebuild();
   }
 
-  static rebuildFuzzy() {
-    Clava.getProgram().rebuildFuzzy();
-  }
-
   /**
    * @returns The folder of the first input source element, either itself, if a folder, or the parent folder, if it is a file.
    */
