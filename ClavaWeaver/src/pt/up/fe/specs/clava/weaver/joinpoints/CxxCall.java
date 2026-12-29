@@ -173,7 +173,7 @@ public class CxxCall<Self extends CxxCall<Self>> extends ACall<Self> {
 
     @Override
     public void wrapImpl(String name) {
-        new CallWrap(getWeaverEngine(), this).addWrapper(name);
+        new CallWrap(this).addWrapper(name);
     }
 
     @Override

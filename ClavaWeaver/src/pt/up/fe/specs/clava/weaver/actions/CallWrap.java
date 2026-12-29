@@ -71,8 +71,8 @@ public class CallWrap {
     private final ClavaFactory factory;
     private final CxxWeaver weaver;
 
-    public CallWrap(CxxWeaver cxxWeaver, CxxCall<?> cxxCall) {
-        this.weaver = cxxWeaver;
+    public CallWrap(CxxCall<?> cxxCall) {
+        this.weaver = cxxCall.getWeaverEngine();
         this.cxxCall = cxxCall;
         app = (CxxProgram<?>) cxxCall.getRootImpl();
 
