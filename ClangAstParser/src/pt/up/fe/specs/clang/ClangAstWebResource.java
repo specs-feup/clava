@@ -100,7 +100,7 @@ public final class ClangAstWebResource {
                 releaseTag);
         var cacheRoot = resourceFolder.toPath().getParent().getParent();
         var manifestFile = CacheFiles.installFile(cacheRoot, new File(resourceFolder, MANIFEST_FILENAME),
-                manifestResource, null, "clang-dumper release manifest");
+                manifestResource, "clang-dumper release manifest");
         var manifest = GSON.fromJson(SpecsIo.read(manifestFile), ClangDumperManifest.class);
 
         if (manifest == null) {

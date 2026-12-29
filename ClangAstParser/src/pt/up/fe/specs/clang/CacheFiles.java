@@ -13,9 +13,13 @@
 
 package pt.up.fe.specs.clang;
 
+import org.apache.commons.compress.archivers.examples.Expander;
+import org.apache.commons.compress.archivers.tar.TarArchiveInputStream;
+import org.apache.commons.compress.compressors.zstandard.ZstdCompressorInputStream;
 import pt.up.fe.specs.util.SpecsIo;
 import pt.up.fe.specs.util.providers.FileResourceProvider;
 
+import java.io.BufferedInputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.OutputStream;
@@ -152,13 +156,7 @@ final class CacheFiles {
         }
     }
 
-    static File installFile(Path cacheRoot, File destination, FileResourceProvider resource, String expectedSha256,
-                            String description) {
-        return installFile(cacheRoot, destination, resource, expectedSha256, -1, description);
-    }
-
-    static File installFile(Path cacheRoot, File destination, FileResourceProvider resource, String expectedSha256,
-                            long expectedSize, String description) {
+    static File installFile(Path cacheRoot, File destination, FileResourceProvider resource, String description) {
         if (destination.isFile()) {
             return destination;
         }
@@ -169,16 +167,6 @@ final class CacheFiles {
             File stagedFile = resource.write(stagingDirectory.path().toFile());
             if (stagedFile == null || !stagedFile.isFile()) {
                 throw new RuntimeException("Could not download " + description);
-            }
-
-            if (expectedSize >= 0 && stagedFile.length() != expectedSize) {
-                throw new RuntimeException("Downloaded " + description + " does not match expected size '"
-                        + expectedSize + "' (actual: " + stagedFile.length() + ")");
-            }
-
-            if (expectedSha256 != null && !hasExpectedSha256(stagedFile, expectedSha256)) {
-                throw new RuntimeException("Downloaded " + description + " does not match expected SHA-256 '"
-                        + expectedSha256 + "'");
             }
 
             return publish(stagedFile.toPath(), destination.toPath()).toFile();
@@ -225,6 +213,17 @@ final class CacheFiles {
             return destination;
         } catch (IOException e) {
             throw new UncheckedIOException("Could not publish cache object '" + destination + "'", e);
+        }
+    }
+
+    /**
+     * Unpacks a .tar.zst archive. Rejects entries that would land outside the destination, does not create links and
+     * does not keep permissions.
+     */
+    static void extractTarZst(File archive, Path destination) throws IOException {
+        try (var input = new BufferedInputStream(Files.newInputStream(archive.toPath()));
+                var tar = new TarArchiveInputStream(new ZstdCompressorInputStream(input))) {
+            new Expander().expand(tar, destination);
         }
     }
 

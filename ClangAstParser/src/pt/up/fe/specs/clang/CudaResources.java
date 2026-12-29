@@ -193,7 +193,7 @@ final class CudaResources {
                                                     FileResourceProvider manifestResource) {
         var manifestFile = CacheFiles.installFile(cacheRoot,
                 cacheRoot.resolve(CUDA_FOLDERNAME).resolve(getManifestFilename(releaseTag)).toFile(),
-                manifestResource, null, "NVIDIA CUDA redistribution manifest");
+                manifestResource, "NVIDIA CUDA redistribution manifest");
         var manifest = parseManifest(SpecsIo.read(manifestFile));
         validateManifest(manifest, releaseTag);
         return manifest;
@@ -260,7 +260,7 @@ final class CudaResources {
     private static NvidiaCudaManifest downloadManifest(Path cacheRoot, Path stagingRoot, String releaseTag,
                                                         FileResourceProvider resource) {
         var manifestFilename = getManifestFilename(releaseTag);
-        var manifestFile = CacheFiles.installFile(cacheRoot, stagingRoot.resolve(manifestFilename).toFile(), resource, null,
+        var manifestFile = CacheFiles.installFile(cacheRoot, stagingRoot.resolve(manifestFilename).toFile(), resource,
                 "NVIDIA CUDA redistribution manifest");
         var manifest = parseManifest(SpecsIo.read(manifestFile));
         validateManifest(manifest, releaseTag);

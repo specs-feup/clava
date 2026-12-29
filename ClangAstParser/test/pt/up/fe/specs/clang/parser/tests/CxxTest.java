@@ -241,6 +241,11 @@ public class CxxTest {
     }
 
     @Test
+    public void testAnonymousNamespace() {
+        new CxxTester("anonymous_namespace.cpp").test();
+    }
+
+    @Test
     public void testDependentScopeDeclRefExpr() {
         new CxxTester("dependent_scope_decl_ref_expr.cpp").test();
     }

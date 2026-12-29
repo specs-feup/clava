@@ -23,7 +23,7 @@ class ClavaParserExceptionTest {
         // Has content, but no execution permission
         var dumper = Files.writeString(folder.resolve("dumper"), "not a program").toFile();
         var exception = new ClavaParserException(List.of(),
-                new ClangFiles(dumper, List.of(), null, LibcMode.SYSTEM));
+                new ClangFiles(dumper, List.of(), null, LibcMode.SYSTEM, null));
 
         var message = exception.getMessage();
 

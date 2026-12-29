@@ -131,6 +131,14 @@ public class CTest {
         new CTester("cl_attribute.cl").addFlags("-std=cl2.0").test();
     }
 
+    /**
+     * ARM64 does not enable OpenCL extensions such as cl_khr_fp64 by default.
+     */
+    @Test
+    public void testClArm64() {
+        new CTester("cl_attribute.cl").addFlags("-std=cl2.0", "--target=aarch64-linux-gnu").test();
+    }
+
     @Test
     public void testC89() {
         new CTester("c89.c").addFlags("-std=c89").test();
