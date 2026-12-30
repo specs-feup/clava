@@ -19,7 +19,6 @@ import org.suikasoft.jOptions.streamparser.LineStreamParser;
 import pt.up.fe.specs.clang.ClangAstKeys;
 import pt.up.fe.specs.clang.ClangResources;
 import pt.up.fe.specs.clang.LibcMode;
-import pt.up.fe.specs.clang.cilk.CilkParser;
 import pt.up.fe.specs.clang.codeparser.CodeParser;
 import pt.up.fe.specs.clang.codeparser.ParallelCodeParser;
 import pt.up.fe.specs.clang.parsers.ClangStreamParserV2;
@@ -121,38 +120,22 @@ public class ClangAstDumper {
         return this;
     }
 
-    public ClangAstData parse(File sourceFile, String id, Standard standard, DataStore config) {
-
-        // Pre-processing before the parsing
-        if (config.get(ClangAstKeys.USES_CILK)) {
-
-            // Prepare source file
-            sourceFile = new CilkParser().prepareCilkFile(sourceFile);
-        }
-
-        return parsePrivate(sourceFile, id, standard, config);
-    }
-
     /**
      * Invokes Clang with the same arguments as parsing, while discarding dumper output.
      *
      * @return null if the syntax is valid, otherwise an error message
      */
     public String validateSyntax(File sourceFile, String id, Standard standard, DataStore config) {
-        if (config.get(ClangAstKeys.USES_CILK)) {
-            sourceFile = new CilkParser().prepareCilkFile(sourceFile);
-        }
-
         validationOnly = true;
         try {
-            parsePrivate(sourceFile, id, standard, config);
+            parse(sourceFile, id, standard, config);
             return lastValidationError;
         } finally {
             validationOnly = false;
         }
     }
 
-    private ClangAstData parsePrivate(File sourceFile, String id, Standard standard, DataStore config) {
+    public ClangAstData parse(File sourceFile, String id, Standard standard, DataStore config) {
         ClavaLog.debug(() -> "Data store config for single file parser: " + config);
 
         DataStore localData = JOptionsUtils.loadDataStore(LocalOptionsKeys.getLocalOptionsFilename(), getClass(),

@@ -35,7 +35,7 @@ public class SourceLocation {
         return INVALID_LOCATION;
     }
 
-    private String filepath;
+    private final String filepath;
     private final int line;
     private final int column;
     private final boolean isMacro;
@@ -78,10 +78,6 @@ public class SourceLocation {
 
     public String getFilepath() {
         return filepath;
-    }
-
-    public void setFilepath(String filepath) {
-        this.filepath = canonicalPath(filepath);
     }
 
     public int getLine() {

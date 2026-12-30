@@ -343,10 +343,6 @@ public class TranslationUnit extends ClavaNode {
         return Optional.ofNullable(get(SOURCE_FILE).getParent());
     }
 
-    public void setFile(File sourceFile) {
-        set(SOURCE_FILE, sourceFile);
-    }
-
     public File getFile() {
         return get(SOURCE_FILE);
     }

@@ -24,7 +24,6 @@ import pt.up.fe.specs.clava.ClavaLog;
 import pt.up.fe.specs.clava.ClavaNode;
 import pt.up.fe.specs.clava.ClavaNodes;
 import pt.up.fe.specs.clava.SourceRange;
-import pt.up.fe.specs.clava.ast.cilk.CilkNode;
 import pt.up.fe.specs.clava.ast.expr.ImplicitCastExpr;
 import pt.up.fe.specs.clava.ast.extra.TranslationUnit;
 import pt.up.fe.specs.clava.ast.pragma.ClavaData;
@@ -1019,11 +1018,6 @@ public class CxxJoinpoint<Self extends CxxJoinpoint<Self>> extends AJoinpoint<Se
     @Override
     public boolean getHasChildrenImpl() {
         return getNodeImpl().hasChildren();
-    }
-
-    @Override
-    public boolean getIsCilkImpl() {
-        return getNodeImpl() instanceof CilkNode;
     }
 
     @Override

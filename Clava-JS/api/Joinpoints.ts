@@ -80,9 +80,6 @@ type PrivateMapper = {
   "InitList": typeof InitList,
   "ImplicitValue": typeof ImplicitValue,
   "Comment": typeof Comment,
-  "CilkFor": typeof CilkFor,
-  "CilkSync": typeof CilkSync,
-  "CilkSpawn": typeof CilkSpawn,
   "Attribute": typeof Attribute,
   "Type": typeof Type,
   "PointerType": typeof PointerType,
@@ -131,8 +128,6 @@ type DefaultAttributeMap = {
   MemberCall: "name",
   CudaKernelCall: "name",
   Varref: "name",
-  CilkFor: "kind",
-  CilkSpawn: "name",
 }
 
 export class Joinpoint extends LaraJoinPoint {
@@ -235,10 +230,6 @@ export class Joinpoint extends LaraJoinPoint {
    * Returns comments that are not explicitly in the AST, but embedded in other nodes
    */
   set inlineComments(value: string[] | string) { this._javaObject.setInlineComments(unwrapJoinPoint(value)); }
-  /**
-   * True if the node is a Cilk node
-   */
-  get isCilk(): boolean { return wrapJoinPoint(this._javaObject.isCilk()) }
   /**
    * True, if the join point is inside a header (e.g., function declaration)
    */
@@ -2453,33 +2444,6 @@ export class Comment extends Joinpoint {
   setText(text: string): void { return wrapJoinPoint(this._javaObject.setText(unwrapJoinPoint(text))); }
 }
 
-export class CilkFor extends Loop {
-  /**
-   * @internal
-   */
-  static readonly _defaultAttributeInfo: {readonly map?: DefaultAttributeMap, readonly name: string | null, readonly type?: PrivateMapper, readonly jpMapper?: typeof JoinpointMapper} = {
-    name: "kind",
-  };
-}
-
-export class CilkSync extends Statement {
-  /**
-   * @internal
-   */
-  static readonly _defaultAttributeInfo: {readonly map?: DefaultAttributeMap, readonly name: string | null, readonly type?: PrivateMapper, readonly jpMapper?: typeof JoinpointMapper} = {
-    name: null,
-  };
-}
-
-export class CilkSpawn extends Call {
-  /**
-   * @internal
-   */
-  static readonly _defaultAttributeInfo: {readonly map?: DefaultAttributeMap, readonly name: string | null, readonly type?: PrivateMapper, readonly jpMapper?: typeof JoinpointMapper} = {
-    name: "name",
-  };
-}
-
 export class Attribute extends Joinpoint {
   /**
    * @internal
@@ -2995,9 +2959,6 @@ const JoinpointMapper = {
   initList: InitList,
   implicitValue: ImplicitValue,
   comment: Comment,
-  cilkFor: CilkFor,
-  cilkSync: CilkSync,
-  cilkSpawn: CilkSpawn,
   attribute: Attribute,
   type: Type,
   pointerType: PointerType,

@@ -171,13 +171,6 @@ describe("CTest", () => {
     //     await newTester().set(ClavaOptions.STANDARD, Standard.OPENCL20).test("OpenCLType.js", "opencl_type.cl");
     // });
 
-    it("Cilk", async () => {
-        // Generated code has Cilk directives
-        await newTester()
-            .set(ClavaJavaTypes.ClavaOptions.FLAGS, "-fcilkplus")
-            .test("Cilk.js", "cilk.c");
-    });
-
     it("TagDecl", async () => {
         await newTester().test("TagDecl.js", "tag_decl.c");
     });

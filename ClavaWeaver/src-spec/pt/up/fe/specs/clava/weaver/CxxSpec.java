@@ -209,7 +209,6 @@ public class CxxSpec extends WeaverSpec {
                 .attribute("firstChild", jpRef("joinpoint"), "Returns the first child of this node, or undefined if it has no child")
                 .attribute("lastChild", jpRef("joinpoint"), "Returns the last child of this node, or undefined if it has no child")
                 .attribute("hasChildren", BOOLEAN, "True if the node has any children")
-                .attribute("isCilk", BOOLEAN, "True if the node is a Cilk node")
                 .attribute("depth", INT, "Returns the depth of this node in the AST. Root=0")
                 .attribute("jpId", STRING, "Returns the ID of this join point. The ID is based on the position of the node in the code, and should remain stable between compilations (warning: only a few nodes - file, function, loop - currently support it)")
                 .attribute("stmt", jpRef("statement"), "Converts this join point to a statement, or returns undefined if it was not possible")
@@ -1230,14 +1229,6 @@ public class CxxSpec extends WeaverSpec {
                 .action("setText")
                     .param("text", STRING)
                     .returns(VOID);
-
-        // --- Cilk ---
-
-        joinPoint("cilkFor").extending("loop");
-
-        joinPoint("cilkSync").extending("statement");
-
-        joinPoint("cilkSpawn").extending("call");
 
         // --- Attribute ---
 

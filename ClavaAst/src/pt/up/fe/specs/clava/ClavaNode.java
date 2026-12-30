@@ -13,7 +13,6 @@
 
 package pt.up.fe.specs.clava;
 
-import java.lang.reflect.Constructor;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -31,6 +30,7 @@ import org.suikasoft.jOptions.DataStore.ListDataStore;
 import org.suikasoft.jOptions.Datakey.DataKey;
 import org.suikasoft.jOptions.Datakey.KeyFactory;
 import org.suikasoft.jOptions.Interfaces.DataStore;
+import org.suikasoft.jOptions.storedefinition.StoreDefinition;
 import org.suikasoft.jOptions.treenode.DataNode;
 import org.suikasoft.jOptions.treenode.PropertyWithNodeManager;
 import org.suikasoft.jOptions.treenode.PropertyWithNodeType;
@@ -63,10 +63,10 @@ public abstract class ClavaNode extends DataNode<ClavaNode> implements StringPro
     // public static boolean SKIP_EXCEPTION = false;
 
     /**
-     * Maps Type classes to a List of DataKeys corresponding to the properties of that class that return ClavaNode
-     * instances.
+     * Maps store definitions to a List of DataKeys corresponding to the properties that can hold ClavaNode instances.
+     * The node class is not enough, since nodes of the same class can have different definitions (e.g., DummyNode).
      */
-    private static final Map<Class<? extends ClavaNode>, List<DataKey<?>>> KEYS_WITH_NODES = new ConcurrentHashMap<>();
+    private static final Map<StoreDefinition, List<DataKey<?>>> KEYS_WITH_NODES = new ConcurrentHashMap<>();
 
     /**
      * Generic manager for properties that can hold nodes.
@@ -338,8 +338,27 @@ public abstract class ClavaNode extends DataNode<ClavaNode> implements StringPro
         return copyPrivate(false);
     }
 
-    protected ClavaNode copyPrivate(boolean keepId) {
-        return newInstance(keepId, getClass(), Collections.emptyList());
+    /**
+     * Copies this node, without children. The copy has the same class as this node, since the class must match the store
+     * definition of the data.
+     */
+    private ClavaNode copyPrivate(boolean keepId) {
+        DataStore newDataStore = getData().copy();
+
+        if (!keepId) {
+            String previousId = newDataStore.get(ID);
+            String newId = get(CONTEXT).get(ClavaContext.ID_GENERATOR).next("from" + getClass().getSimpleName() + "_");
+
+            newDataStore.put(ID, newId);
+            newDataStore.put(PREVIOUS_ID, previousId);
+        }
+
+        try {
+            return getClass().getConstructor(DataStore.class, Collection.class)
+                    .newInstance(newDataStore, Collections.emptyList());
+        } catch (ReflectiveOperationException e) {
+            throw new RuntimeException("Could not call constructor for ClavaNode", e);
+        }
     }
 
     public boolean hasInlineComments() {
@@ -528,61 +547,6 @@ public abstract class ClavaNode extends DataNode<ClavaNode> implements StringPro
         return get(CONTEXT);
     }
 
-    /**
-     * Helper method which disables sharing the same data object.
-     * 
-     * @param keepId
-     * @param nodeClass
-     * @param children
-     * @return
-     */
-    public <T extends ClavaNode> T newInstance(boolean keepId, Class<T> nodeClass, List<ClavaNode> children) {
-        return newInstance(keepId, false, nodeClass, children);
-    }
-
-    /**
-     * Creates a new node using the same data as this node.
-     * 
-     * @param nodeClass
-     * @param children
-     * @return
-     */
-    public <T extends ClavaNode> T newInstance(boolean keepId, boolean shareData, Class<T> nodeClass,
-            List<ClavaNode> children) {
-
-        // TODO: CHECK IF CANNOT SIMPLY COPY DATA! NEEDS TO AT LEAST SPECIFY DEFINITION OF NEW CLASS
-        // SpecsCheck.checkArgument(nodeClass.isInstance(this), () -> "Expected class to be of same instance");
-        // Use the same data store
-        DataStore newDataStore = shareData ? getData() : getData().copy();
-        // DataStore newDataStore = newDataStore(shareData, nodeClass);
-
-        // Set id
-        if (!keepId) {
-            String previousId = newDataStore.get(ID);
-            String newId = get(CONTEXT).get(ClavaContext.ID_GENERATOR).next("from" + getClass().getSimpleName() + "_");
-
-            newDataStore.put(ID, newId);
-            newDataStore.put(PREVIOUS_ID, previousId);
-        }
-
-        try {
-            Constructor<? extends ClavaNode> constructorMethod = nodeClass.getConstructor(DataStore.class,
-                    Collection.class);
-
-            try {
-                // System.out.println("NODE CLASS: " + nodeClass);
-                // System.out.println("CONSTRUCTOR METHOD: " + constructorMethod);
-                return nodeClass.cast(constructorMethod.newInstance(newDataStore, children));
-            } catch (Exception e) {
-                throw new RuntimeException("Could not call constructor for ClavaNode", e);
-            }
-
-        } catch (Exception e) {
-            // throw new RuntimeException("Could not create constructor for ClavaNode:" + e.getMessage());
-            throw new RuntimeException("Could not create constructor for ClavaNode", e);
-        }
-    }
-
     public <T extends ClavaNode> Optional<T> getOptionalChild(Class<T> nodeClass, int index) {
         ClavaNode child = getChild(index);
 
@@ -599,7 +563,7 @@ public abstract class ClavaNode extends DataNode<ClavaNode> implements StringPro
      * @return
      */
     public List<DataKey<?>> getAllKeysWithNodes() {
-        List<DataKey<?>> keys = KEYS_WITH_NODES.get(getClass());
+        List<DataKey<?>> keys = KEYS_WITH_NODES.get(getStoreDefinition());
         if (keys == null) {
             keys = new ArrayList<>();
 
@@ -609,7 +573,7 @@ public abstract class ClavaNode extends DataNode<ClavaNode> implements StringPro
                 }
             }
 
-            KEYS_WITH_NODES.put(getClass(), keys);
+            KEYS_WITH_NODES.put(getStoreDefinition(), keys);
         }
 
         return keys;
