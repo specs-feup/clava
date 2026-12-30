@@ -31,6 +31,7 @@ import org.suikasoft.jOptions.DataStore.ListDataStore;
 import org.suikasoft.jOptions.Datakey.DataKey;
 import org.suikasoft.jOptions.Datakey.KeyFactory;
 import org.suikasoft.jOptions.Interfaces.DataStore;
+import org.suikasoft.jOptions.storedefinition.StoreDefinition;
 import org.suikasoft.jOptions.treenode.DataNode;
 import org.suikasoft.jOptions.treenode.PropertyWithNodeManager;
 import org.suikasoft.jOptions.treenode.PropertyWithNodeType;
@@ -63,10 +64,10 @@ public abstract class ClavaNode extends DataNode<ClavaNode> implements StringPro
     // public static boolean SKIP_EXCEPTION = false;
 
     /**
-     * Maps Type classes to a List of DataKeys corresponding to the properties of that class that return ClavaNode
-     * instances.
+     * Maps store definitions to a List of DataKeys corresponding to the properties that can hold ClavaNode instances.
+     * The node class is not enough, since nodes of the same class can have different definitions (e.g., DummyNode).
      */
-    private static final Map<Class<? extends ClavaNode>, List<DataKey<?>>> KEYS_WITH_NODES = new ConcurrentHashMap<>();
+    private static final Map<StoreDefinition, List<DataKey<?>>> KEYS_WITH_NODES = new ConcurrentHashMap<>();
 
     /**
      * Generic manager for properties that can hold nodes.
@@ -599,7 +600,7 @@ public abstract class ClavaNode extends DataNode<ClavaNode> implements StringPro
      * @return
      */
     public List<DataKey<?>> getAllKeysWithNodes() {
-        List<DataKey<?>> keys = KEYS_WITH_NODES.get(getClass());
+        List<DataKey<?>> keys = KEYS_WITH_NODES.get(getStoreDefinition());
         if (keys == null) {
             keys = new ArrayList<>();
 
@@ -609,7 +610,7 @@ public abstract class ClavaNode extends DataNode<ClavaNode> implements StringPro
                 }
             }
 
-            KEYS_WITH_NODES.put(getClass(), keys);
+            KEYS_WITH_NODES.put(getStoreDefinition(), keys);
         }
 
         return keys;
