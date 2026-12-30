@@ -34,8 +34,6 @@ public interface ClangAstKeys {
             .setLabel("Libc/Libc++ mode. builtin (default): uses built-in libc/libc++; system: uses includes available in the system; auto: detects if the built-in includes are needed")
             .setDefault(() -> LibcMode.BUILTIN_AND_LIBC);
 
-    DataKey<Boolean> USES_CILK = KeyFactory.bool("usesCilk");
-
     DataKey<StringList> IGNORE_HEADER_INCLUDES = KeyFactory.stringList("ignoreHeaderIncludes")
             .setLabel("Headers to ignore when recreating #include directives (Java regexes)");
 
@@ -53,7 +51,6 @@ public interface ClangAstKeys {
     static DataStore toDataStore(List<String> flags) {
         DataStore config = DataStore.newInstance(ClavaOptions.STORE_DEFINITION, false);
         final String stdPrefix = "-std=";
-        final String cilkFlag = "-fcilkplus";
 
         // Search options
         List<String> parsedFlags = new ArrayList<>();
@@ -72,12 +69,6 @@ public interface ClangAstKeys {
 
                 config.set(ClavaOptions.STANDARD, standard);
 
-                continue;
-            }
-
-            // If Cilk flag, add option
-            if (flag.equals(cilkFlag)) {
-                config.set(ClangAstKeys.USES_CILK);
                 continue;
             }
 

@@ -15,9 +15,6 @@ package pt.up.fe.specs.clava.weaver;
 
 import pt.up.fe.specs.clava.ClavaLog;
 import pt.up.fe.specs.clava.ClavaNode;
-import pt.up.fe.specs.clava.ast.cilk.CilkFor;
-import pt.up.fe.specs.clava.ast.cilk.CilkSpawn;
-import pt.up.fe.specs.clava.ast.cilk.CilkSync;
 import pt.up.fe.specs.clava.ast.comment.Comment;
 import pt.up.fe.specs.clava.ast.decl.*;
 import pt.up.fe.specs.clava.ast.expr.*;
@@ -33,9 +30,6 @@ import pt.up.fe.specs.clava.ast.type.*;
 import pt.up.fe.specs.clava.utils.NullNode;
 import pt.up.fe.specs.clava.weaver.abstracts.joinpoints.AJoinpoint;
 import pt.up.fe.specs.clava.weaver.joinpoints.*;
-import pt.up.fe.specs.clava.weaver.joinpoints.cilk.CxxCilkFor;
-import pt.up.fe.specs.clava.weaver.joinpoints.cilk.CxxCilkSpawn;
-import pt.up.fe.specs.clava.weaver.joinpoints.cilk.CxxCilkSync;
 import pt.up.fe.specs.clava.weaver.joinpoints.types.*;
 import pt.up.fe.specs.util.SpecsCheck;
 import pt.up.fe.specs.util.SpecsCollections;
@@ -135,9 +129,6 @@ public class CxxJoinpoints {
         JOINPOINT_FACTORY.put(NullType.class, CxxUndefinedType::new);
         JOINPOINT_FACTORY.put(Comment.class, CxxComment::new);
         JOINPOINT_FACTORY.put(WrapperStmt.class, CxxWrapperStmt::new);
-        JOINPOINT_FACTORY.put(CilkFor.class, CxxCilkFor::new);
-        JOINPOINT_FACTORY.put(CilkSync.class, CxxCilkSync::new);
-        JOINPOINT_FACTORY.put(CilkSpawn.class, CxxCilkSpawn::new);
         JOINPOINT_FACTORY.put(TagDeclVars.class, CxxJoinpoint::new);
         JOINPOINT_FACTORY.put(ClavaNode.class, CxxJoinpoints::defaultFactory);
     }

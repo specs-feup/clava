@@ -32,7 +32,6 @@ import java.util.stream.Collectors;
 import org.suikasoft.jOptions.Interfaces.DataStore;
 
 import pt.up.fe.specs.clang.ClangAstKeys;
-import pt.up.fe.specs.clang.cilk.CilkAstAdapter;
 import pt.up.fe.specs.clang.parsers.ClavaNodes;
 import pt.up.fe.specs.clang.transforms.AnnotateLabelDecls;
 import pt.up.fe.specs.clang.transforms.CreateDeclStmts;
@@ -94,8 +93,7 @@ public class ClangAstParser {
     );
 
     private final static Collection<ClavaRule> TEXT_PARSING_RULES = Arrays.asList(
-            new RemovePoison(),
-            new CilkAstAdapter());
+            new RemovePoison());
 
     private final ClangAstData data;
     private final DataStore config;

@@ -15,6 +15,7 @@ package pt.up.fe.specs.clang.transforms;
 
 import pt.up.fe.specs.clava.ClavaNode;
 import pt.up.fe.specs.clava.ast.pragma.Pragma;
+import pt.up.fe.specs.clava.ast.stmt.WrapperStmt;
 import pt.up.fe.specs.clava.transform.SimplePreClavaRule;
 import pt.up.fe.specs.util.stringparser.StringParser;
 import pt.up.fe.specs.util.stringparser.StringParsers;
@@ -46,13 +47,8 @@ public class RemovePoison implements SimplePreClavaRule {
             return;
         }
 
-        delete(node, queue);
-        // // If pragma is inside a WrapperStmt, remove the stmt
-        // if (pragma.getParent() instanceof WrapperStmt) {
-        // node = pragma.getParent();
-        // }
-        //
-        // queue.delete(node);
+        // If pragma is inside a WrapperStmt, remove the stmt
+        queue.delete(pragma.getParent() instanceof WrapperStmt ? pragma.getParent() : pragma);
     }
 
 }

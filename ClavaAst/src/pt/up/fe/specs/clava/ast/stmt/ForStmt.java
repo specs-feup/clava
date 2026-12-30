@@ -71,13 +71,9 @@ public class ForStmt extends LoopStmt {
 
     @Override
     public String getCode() {
-        return getCode("for");
-    }
-
-    protected String getCode(String forKeyword) {
         StringBuilder code = new StringBuilder();
 
-        code.append(forKeyword).append("(");
+        code.append("for(");
 
         // Append 'init'
         code.append(getInit().map(init -> init.getCode()).orElse(";"));
